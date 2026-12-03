@@ -12,10 +12,11 @@
   const LANES = 3;
   const MAX_SHIELDS = 3;
   const RUN_SECONDS = 60;
+  const PLAYER_Y_OFFSET = 74;
 
   let running = false;
   let role = null;
-  let lane = 1;
+  let playerX = 0.5;
   let score = 0;
   let shields = MAX_SHIELDS;
   let elapsed = 0;
@@ -25,6 +26,7 @@
   let entities = [];
   let noticeTimeout;
   let animationId;
+  let pointerActive = false;
 
   function setNotice(message, tone = '') {
     const notice = $('notice');
@@ -33,7 +35,7 @@
     clearTimeout(noticeTimeout);
     noticeTimeout = setTimeout(() => {
       if (!running) return;
-      notice.textContent = 'WATCH THE LANES';
+      notice.textContent = 'DRAG TO CATCH · DODGE SPIKES';
       notice.style.color = '';
     }, 1400);
   }
@@ -56,38 +58,58 @@
     });
     startButton.disabled = false;
     $('role-hint').textContent = role === 'bull'
-      ? 'Catch LONG positions · avoid SHORT liquidations'
-      : 'Catch SHORT positions · avoid LONG liquidations';
+      ? 'Catch LONG positions · avoid SHORT liquidation spikes'
+      : 'Catch SHORT positions · avoid LONG liquidation spikes';
     updateHud();
   }
 
-  function moveTo(targetLane) {
-    if (!Number.isInteger(targetLane) || targetLane < 0 || targetLane >= LANES) return;
-    lane = targetLane;
-    player.style.left = `${((lane + 0.5) / LANES) * 100}%`;
+  function movePlayer(clientX) {
+    const bounds = arena.getBoundingClientRect();
+    playerX = Math.max(0.08, Math.min(0.92, (clientX - bounds.left) / bounds.width));
+    player.style.left = `${playerX * 100}%`;
+    const lane = Math.max(0, Math.min(LANES - 1, Math.floor(playerX * LANES)));
     laneButtons.forEach((button, index) => {
       button.classList.toggle('active', index === lane);
       button.setAttribute('aria-pressed', String(index === lane));
     });
-    if (navigator.vibrate && running) navigator.vibrate(8);
   }
 
-  function addEntity(kind, side, targetLane) {
+  function valueLabel(value) {
+    return `$${(value / 1000).toFixed(1)}K`;
+  }
+
+  function addEntity(kind, side) {
     const element = document.createElement('div');
     element.className = `entity ${kind} ${side}`;
-    element.style.left = `${((targetLane + 0.5) / LANES) * 100}%`;
-    entitiesEl.appendChild(element);
+    const value = Math.round((100 + Math.random() * 900) / 10) * 10_000;
     const entity = {
       kind,
       side,
-      lane: targetLane,
-      value: Math.round((100 + Math.random() * 900) / 10) * 10_000,
+      value,
+      price: 45_000 + Math.random() * 20_000,
+      leverage: [10, 20, 25, 40, 50, 75, 100][Math.floor(Math.random() * 7)],
+      x: 0.08 + Math.random() * 0.84,
       element,
       age: 0,
-      duration: kind === 'liquidation' ? Math.max(2.2, 3.15 - elapsed * 0.008) : 4.1,
-      warned: false,
+      duration: kind === 'liquidation' ? Math.max(2.2, 3.2 - elapsed * 0.008) : 5.2,
       settled: false,
     };
+    element.style.left = `${entity.x * 100}%`;
+    if (kind === 'liquidation') {
+      element.innerHTML = `<span class="bubble-icon" aria-hidden="true">🔴</span><strong class="bubble-title"></strong><small class="bubble-details"></small><small class="bubble-caption">SIMULATED · DODGE</small>`;
+    } else {
+      element.innerHTML = `<span class="bubble-icon" aria-hidden="true">◉</span><strong class="bubble-title"></strong><small class="bubble-details"></small><small class="bubble-caption">SIMULATED · CATCH</small>`;
+    }
+    const title = element.querySelector('.bubble-title');
+    const details = element.querySelector('.bubble-details');
+    if (kind === 'liquidation') {
+      title.textContent = `#BTC Liquidated ${side === 'long' ? 'Long' : 'Short'}`;
+      details.textContent = `${valueLabel(value)} at $${(entity.price / 1000).toFixed(1)}k`;
+    } else {
+      title.textContent = `${side === 'long' ? 'Long' : 'Short'} Opened`;
+      details.textContent = `${valueLabel(value)} at ${entity.leverage}x`;
+    }
+    entitiesEl.appendChild(element);
     entities.push(entity);
     return entity;
   }
@@ -96,82 +118,89 @@
     return entity.kind === 'liquidation' && entity.side !== role;
   }
 
-  function renderEntity(entity) {
+  function positionEntity(entity) {
     const progress = Math.min(entity.age / entity.duration, 1);
-    const y = 82 + progress * (arena.clientHeight - 160);
+    const startY = 76;
+    const endY = Math.max(startY + 40, arena.clientHeight - PLAYER_Y_OFFSET);
+    const y = startY + progress * (endY - startY);
     entity.element.style.top = `${y}px`;
-    const value = `$${Math.round(entity.value / 1000)}K SIM`;
-    if (entity.kind === 'liquidation') {
-      const label = entity.side === 'long' ? 'LONG LIQUIDATION' : 'SHORT LIQUIDATION';
-      entity.element.innerHTML = `<span>${label}</span><small>${value}</small><span class="bar" style="width:${Math.max(4, (1 - progress) * 100)}%"></span>`;
-    } else {
-      entity.element.innerHTML = `<span>${entity.side.toUpperCase()} POSITION</span><small>${value} · CATCH</small><span class="bar" style="width:${Math.max(4, (1 - progress) * 100)}%"></span>`;
-    }
-  }
-
-  function spawnLiquidation() {
-    const side = Math.random() < 0.5 ? 'long' : 'short';
-    const targetLane = Math.floor(Math.random() * LANES);
-    addEntity('liquidation', side, targetLane);
-    const threat = side !== role;
-    $('market-state').textContent = threat ? 'DANGER INBOUND' : 'LIQUIDATION FLOW';
-    $('market-state').style.color = threat ? 'var(--red)' : 'var(--gold)';
-    $('ticker-text').textContent = `SIMULATED ${side.toUpperCase()} LIQUIDATION — lane ${targetLane + 1} · fictional event`;
-    setNotice(threat ? `${side.toUpperCase()} LIQUIDATION — MOVE!` : `${side.toUpperCase()} FLOW — WATCH FOR VALUE`, threat ? 'danger' : 'reward');
-  }
-
-  function spawnPosition() {
-    const targetLane = Math.floor(Math.random() * LANES);
-    const entity = addEntity('position', role, targetLane);
-    entity.duration = 4.1;
-    $('market-state').textContent = `${role.toUpperCase()} SETUP`;
-    $('market-state').style.color = 'var(--gold)';
-    $('ticker-text').textContent = `SIMULATED ${role.toUpperCase()} POSITION — lane ${targetLane + 1} · fictional event`;
-    setNotice(`CATCH THE ${role.toUpperCase()} POSITION`, 'reward');
+    return { x: entity.x * arena.clientWidth, y, progress };
   }
 
   function valuePoints(value, base = 25) {
     return base + Math.floor(value / 100_000) * 25;
   }
 
-  function settleEntity(entity) {
+  function popEntity(entity) {
+    const effect = document.createElement('div');
+    effect.className = 'pop-effect';
+    effect.style.left = `${entity.x * 100}%`;
+    effect.style.top = `${Math.max(76, arena.clientHeight - PLAYER_Y_OFFSET)}px`;
+    effect.setAttribute('aria-hidden', 'true');
+    effect.innerHTML = '<i></i><i></i><i></i><i></i><i></i><i></i><b>✦</b>';
+    entitiesEl.appendChild(effect);
+    setTimeout(() => effect.remove(), 650);
+  }
+
+  function settleEntity(entity, caught) {
     if (entity.settled) return;
     entity.settled = true;
-    if (entity.kind === 'liquidation') {
-      if (isThreat(entity)) {
-        if (entity.lane === lane) {
-          if (shields > 0) {
-            shields -= 1;
-            score = Math.max(0, score - 50);
-            setNotice('LIQUIDATED — SHIELD LOST', 'danger');
-            if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
-            if (shields <= 0) endRun();
-          } else {
-            endRun();
-          }
+    if (caught) {
+      if (entity.kind === 'position') {
+        const points = valuePoints(entity.value, 100);
+        score += points;
+        shields = Math.min(MAX_SHIELDS, shields + 1);
+        entity.element.classList.add('popped');
+        popEntity(entity);
+        setNotice(`${entity.side.toUpperCase()} CAUGHT +${points} · SHIELD UP`, 'reward');
+        $('ticker-text').textContent = `${entity.side.toUpperCase()} POSITION CAUGHT — +${points} points, shield restored`;
+        if (navigator.vibrate) navigator.vibrate(20);
+      } else if (isThreat(entity)) {
+        if (shields > 0) {
+          shields -= 1;
+          score = Math.max(0, score - 50);
+          entity.element.classList.add('hit');
+          setNotice('SPIKED — SHIELD LOST!', 'danger');
+          if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+          if (shields <= 0) endRun();
         } else {
-          const points = valuePoints(entity.value);
-          score += points;
-          setNotice(`DODGED ${entity.side.toUpperCase()} WAVE +${points}`, 'reward');
+          endRun();
         }
-      } else if (entity.lane === lane) {
+      } else {
         const points = valuePoints(entity.value, 50);
         score += points;
-        setNotice(`CAUGHT ${entity.side.toUpperCase()} FLOW +${points}`, 'reward');
+        entity.element.classList.add('popped');
+        popEntity(entity);
+        setNotice(`LIQUIDATION CAUGHT +${points}`, 'reward');
       }
-      $('market-state').textContent = 'AFTERSHOCK';
-      $('market-state').style.color = 'var(--muted)';
-    } else if (entity.lane === lane) {
-      const points = valuePoints(entity.value, 100);
+    } else if (entity.kind === 'position') {
+      setNotice(`${entity.side.toUpperCase()} POSITION MISSED`);
+    } else if (isThreat(entity)) {
+      const points = valuePoints(entity.value);
       score += points;
-      shields = Math.min(MAX_SHIELDS, shields + 1);
-      setNotice(`${entity.side.toUpperCase()} CAUGHT +${points} · SHIELD UP`, 'reward');
-      $('ticker-text').textContent = `${entity.side.toUpperCase()} POSITION CAUGHT — +${points} points, shield restored`;
-      if (navigator.vibrate) navigator.vibrate(20);
-    } else {
-      setNotice(`${entity.side.toUpperCase()} POSITION MISSED`, '');
+      setNotice(`DODGED SPIKES +${points}`, 'reward');
     }
     updateHud();
+  }
+
+  function spawnLiquidation() {
+    const side = Math.random() < 0.5 ? 'long' : 'short';
+    const entity = addEntity('liquidation', side);
+    const threat = side !== role;
+    $('market-state').textContent = threat ? 'SPIKES INBOUND' : 'SAFE FLOW';
+    $('market-state').style.color = threat ? 'var(--red)' : 'var(--gold)';
+    $('ticker-text').textContent = `SIMULATED ${side.toUpperCase()} LIQUIDATION BUBBLE · fictional event`;
+    setNotice(threat ? `${side.toUpperCase()} LIQUIDATION — DODGE!` : 'SAFE FLOW — MOVE THROUGH TO SCORE', threat ? 'danger' : 'reward');
+    return entity;
+  }
+
+  function spawnPosition() {
+    const entity = addEntity('position', role);
+    $('market-state').textContent = `${role.toUpperCase()} POSITION`;
+    $('market-state').style.color = 'var(--gold)';
+    $('ticker-text').textContent = `SIMULATED ${role.toUpperCase()} POSITION BUBBLE · fictional event`;
+    setNotice(`CATCH THE ${role.toUpperCase()} BUBBLE`, 'reward');
+    return entity;
   }
 
   function endRun() {
@@ -206,24 +235,35 @@
     if (elapsed >= nextEvent) {
       spawnLiquidation();
       nextEvent = elapsed + Math.max(2.5, 5.3 - elapsed * 0.025) + Math.random() * 2.2;
-      nextPosition = Math.max(nextPosition, elapsed + 1.6 + Math.random() * 1.3);
+      nextPosition = Math.max(nextPosition, elapsed + 1.1 + Math.random() * 1.2);
     }
 
     const activeThreat = entities.some((entity) => !entity.settled && isThreat(entity));
     if (!activeThreat && elapsed >= nextPosition) {
       spawnPosition();
-      nextPosition = elapsed + 4.5 + Math.random() * 2;
+      nextPosition = elapsed + 3.8 + Math.random() * 1.8;
     }
+
+    const arenaRect = arena.getBoundingClientRect();
+    const playerRect = player.getBoundingClientRect();
+    const playerCenterX = playerRect.left - arenaRect.left + playerRect.width / 2;
+    const playerCenterY = playerRect.top - arenaRect.top + playerRect.height / 2;
 
     for (const entity of entities) {
       if (entity.settled) continue;
       entity.age += delta;
-      renderEntity(entity);
-      if (!entity.warned && isThreat(entity) && entity.age > entity.duration - 0.85) {
-        entity.warned = true;
-        if (entity.lane === lane) setNotice('IMPACT IMMINENT — SWITCH LANES!', 'danger');
+      const { x, y } = positionEntity(entity);
+      const rect = entity.element.getBoundingClientRect();
+      const radiusX = (rect.width + playerRect.width) / 2;
+      const radiusY = (rect.height + playerRect.height) / 2;
+      const inContactZone = Math.abs(y - playerCenterY) <= Math.max(radiusY * 0.58, 18);
+      const overlaps = Math.abs(x - playerCenterX) <= radiusX * 0.72;
+
+      if (inContactZone) {
+        settleEntity(entity, overlaps);
+      } else if (entity.age >= entity.duration) {
+        settleEntity(entity, false);
       }
-      if (entity.age >= entity.duration) settleEntity(entity);
     }
 
     entities = entities.filter((entity) => {
@@ -248,43 +288,52 @@
     elapsed = 0;
     lastFrame = 0;
     nextEvent = 1.8;
-    nextPosition = 3.2;
-    lane = 1;
+    nextPosition = 2.8;
     running = true;
-    moveTo(lane);
+    playerX = 0.5;
+    player.style.left = '50%';
     updateHud();
     $('market-state').textContent = 'SIMULATION LIVE';
     $('market-state').style.color = 'var(--cyan)';
     $('ticker-text').textContent = 'SIMULATED EVENTS ONLY — no live market data or real orders';
-    $('notice').textContent = 'WATCH THE LANES';
+    $('notice').textContent = 'DRAG TO CATCH · DODGE SPIKES';
     $('notice').style.color = '';
     $('overlay-icon').textContent = '◈';
     $('overlay-eyebrow').textContent = 'SIMULATION MODE';
-    $('overlay-title').textContent = 'Can you stay liquid?';
-    $('overlay-copy').textContent = 'Catch positions that match your side and dodge the opposing side’s liquidation waves.';
+    $('overlay-title').textContent = 'Catch bubbles. Dodge spikes.';
+    $('overlay-copy').textContent = 'Drag or move your pointer to guide your catcher. Pop matching position bubbles and avoid spiked opposing liquidations.';
     startButton.innerHTML = 'START RUN <span>→</span>';
     overlay.classList.add('hidden');
     animationId = requestAnimationFrame(frame);
   }
 
   roleButtons.forEach((button) => button.addEventListener('click', () => chooseRole(button.dataset.role)));
-  laneButtons.forEach((button) => button.addEventListener('click', () => moveTo(Number(button.dataset.lane))));
+  laneButtons.forEach((button, index) => button.addEventListener('click', () => {
+    const bounds = arena.getBoundingClientRect();
+    movePlayer(bounds.left + bounds.width * ((index + 0.5) / LANES));
+  }));
   startButton.addEventListener('click', startRun);
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowLeft' || event.key === '1') moveTo(Math.max(0, lane - 1));
-    if (event.key === 'ArrowRight' || event.key === '3') moveTo(Math.min(LANES - 1, lane + 1));
-    if (event.key === '2') moveTo(1);
+
+  arena.addEventListener('pointerdown', (event) => {
+    if (!running || event.target.closest('.lane-controls')) return;
+    pointerActive = true;
+    if (arena.setPointerCapture) arena.setPointerCapture(event.pointerId);
+    movePlayer(event.clientX);
   });
-  let touchStartX = null;
-  arena.addEventListener('touchstart', (event) => { touchStartX = event.changedTouches[0].clientX; }, { passive: true });
-  arena.addEventListener('touchend', (event) => {
-    if (touchStartX === null) return;
-    const deltaX = event.changedTouches[0].clientX - touchStartX;
-    if (Math.abs(deltaX) > 30) moveTo(deltaX < 0 ? Math.max(0, lane - 1) : Math.min(LANES - 1, lane + 1));
-    touchStartX = null;
-  }, { passive: true });
+  arena.addEventListener('pointermove', (event) => {
+    if (running && (pointerActive || event.pointerType === 'mouse')) movePlayer(event.clientX);
+  });
+  const stopPointer = () => { pointerActive = false; };
+  arena.addEventListener('pointerup', stopPointer);
+  arena.addEventListener('pointercancel', stopPointer);
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft' || event.key === '1') movePlayer(arena.getBoundingClientRect().left + arena.getBoundingClientRect().width * Math.max(0.08, playerX - 0.08));
+    if (event.key === 'ArrowRight' || event.key === '3') movePlayer(arena.getBoundingClientRect().left + arena.getBoundingClientRect().width * Math.min(0.92, playerX + 0.08));
+    if (event.key === '2') movePlayer(arena.getBoundingClientRect().left + arena.getBoundingClientRect().width * 0.5);
+  });
 
   startButton.disabled = true;
-  moveTo(lane);
+  player.style.left = '50%';
   updateHud();
 })();

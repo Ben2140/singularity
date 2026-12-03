@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#10131e">
-  <meta name="description" content="A mobile-friendly simulated market survival game. Choose Bull or Bear, catch matching positions, and dodge liquidation waves.">
+  <meta name="description" content="A mobile-friendly simulated market game. Choose Bull or Bear, catch position bubbles, and dodge liquidation spikes.">
   <title>Liquidation Escape — Simulation</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="game-tweaks.css">
@@ -20,7 +20,7 @@
     <section class="intro" aria-labelledby="page-title">
       <p class="eyebrow">MARKET SURVIVAL ARCADE</p>
       <h1 id="page-title">Pick a side.<br><span>Stay liquid.</span></h1>
-      <p class="intro-copy">Choose Bull or Bear, catch matching positions, and dodge the opposing side’s liquidation waves. Bigger simulated events mean bigger rewards.</p>
+      <p class="intro-copy">Choose Bull or Bear, catch matching position bubbles, and dodge the opposing side’s spiked liquidations. Bigger simulated events mean bigger rewards.</p>
     </section>
 
     <section class="game-shell" aria-label="Game">
@@ -30,16 +30,16 @@
         <div class="stat shield-stat"><span class="stat-label">SHIELDS</span><strong id="shields" aria-label="3 shields">◆◆◆</strong></div>
       </div>
 
-      <div class="arena" id="arena" aria-label="Three-lane game arena">
+      <div class="arena" id="arena" aria-label="Game arena. Move your pointer or drag your finger horizontally to catch position bubbles and dodge spiked liquidation bubbles.">
         <div class="arena-grid" aria-hidden="true"><div></div><div></div><div></div></div>
         <div class="arena-label"><span>SIMULATED FEED</span><span id="market-state">WAITING</span></div>
         <div class="notice" id="notice" role="status" aria-live="polite">Ready when you are.</div>
         <div class="entities" id="entities" aria-hidden="true"></div>
-        <div class="player" id="player" aria-label="Your position"><span>YOU</span></div>
-        <div class="lane-controls" id="lane-controls" aria-label="Choose lane">
-          <button type="button" data-lane="0" aria-label="Move to left lane">1</button>
-          <button type="button" data-lane="1" aria-label="Move to center lane">2</button>
-          <button type="button" data-lane="2" aria-label="Move to right lane">3</button>
+        <div class="player" id="player" aria-label="Your catcher"><span>CATCHER</span></div>
+        <div class="lane-controls" id="lane-controls" aria-label="Choose catcher lane">
+          <button type="button" data-lane="0" aria-label="Move catcher to left lane">1</button>
+          <button type="button" data-lane="1" aria-label="Move catcher to center lane">2</button>
+          <button type="button" data-lane="2" aria-label="Move catcher to right lane">3</button>
         </div>
         <div class="overlay" id="overlay">
           <div class="overlay-card">
@@ -53,18 +53,18 @@
             </div>
             <p class="role-hint" id="role-hint" aria-live="polite">Choose Bull or Bear to begin.</p>
             <button type="button" class="primary-button" id="start-button" disabled>START RUN <span>→</span></button>
-            <p class="control-hint">TAP A LANE · OR USE ← → / 1 2 3</p>
+            <p class="control-hint">MOVE POINTER · DRAG ON MOBILE</p>
           </div>
         </div>
       </div>
 
       <div class="ticker" aria-live="polite"><span class="ticker-dot"></span><span id="ticker-text">SIMULATED EVENTS ONLY — no live market data or real orders</span></div>
-      <p class="mobile-hint">Tap a lane below to move.</p>
+      <p class="mobile-hint">Drag left or right to guide your catcher.</p>
     </section>
 
     <section class="how-to" aria-label="How to play">
       <div><span class="step-number">01</span><h3>CHOOSE</h3><p>Bulls catch Long positions; Bears catch Short positions.</p></div>
-      <div><span class="step-number">02</span><h3>DODGE</h3><p>Bulls avoid Short liquidations; Bears avoid Long liquidations. Bigger events score more.</p></div>
+      <div><span class="step-number">02</span><h3>CATCH & DODGE</h3><p>Pop position bubbles and steer clear of spiked opposing liquidations.</p></div>
       <div><span class="step-number">03</span><h3>SURVIVE</h3><p>Every run is generated locally. Signals are fictional, not trading advice.</p></div>
     </section>
     <footer>Built for play, not trading. All event sizes and directions are simulated.</footer>
