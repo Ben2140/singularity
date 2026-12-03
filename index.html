@@ -4,21 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#10131e">
-  <meta name="description" content="A mobile-friendly simulated market survival game. Dodge liquidation waves and catch whale signals.">
+  <meta name="description" content="A mobile-friendly simulated market survival game. Choose Bull or Bear, catch matching positions, and dodge liquidation waves.">
   <title>Liquidation Escape — Simulation</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="game-tweaks.css">
 </head>
 <body>
   <main class="app">
     <header class="topbar">
       <a class="brand" href="#" aria-label="Liquidation Escape home"><span class="brand-mark">◈</span> LIQUIDATION ESCAPE</a>
       <span class="mode-badge"><span class="pulse-dot"></span> SIMULATION</span>
+      <span class="role-status" id="role-status" aria-live="polite">CHOOSE SIDE</span>
     </header>
 
     <section class="intro" aria-labelledby="page-title">
       <p class="eyebrow">MARKET SURVIVAL ARCADE</p>
-      <h1 id="page-title">Stay liquid.<br><span>Ride the quiet.</span></h1>
-      <p class="intro-copy">Dodge liquidation waves. When the market is calm, catch simulated whale openings for bonus shields.</p>
+      <h1 id="page-title">Pick a side.<br><span>Stay liquid.</span></h1>
+      <p class="intro-copy">Choose Bull or Bear, catch matching positions, and dodge the opposing side’s liquidation waves. Bigger simulated events mean bigger rewards.</p>
     </section>
 
     <section class="game-shell" aria-label="Game">
@@ -43,9 +45,14 @@
           <div class="overlay-card">
             <span class="overlay-icon" id="overlay-icon">◈</span>
             <p class="eyebrow" id="overlay-eyebrow">SIMULATION MODE</p>
-            <h2 id="overlay-title">Can you stay liquid?</h2>
-            <p id="overlay-copy">Move between lanes to dodge liquidation waves. Catch whale openings only in the calm between waves.</p>
-            <button type="button" class="primary-button" id="start-button">START RUN <span>→</span></button>
+            <h2 id="overlay-title">Choose your side</h2>
+            <p id="overlay-copy">Catch matching positions and dodge liquidations targeting the opposite side.</p>
+            <div class="role-picker" role="group" aria-label="Choose Bull or Bear">
+              <button type="button" class="role-button bull-button" data-role="bull" aria-pressed="false"><strong>🐂 BULL</strong><small>Catch Long · Dodge Short liquidations</small></button>
+              <button type="button" class="role-button bear-button" data-role="bear" aria-pressed="false"><strong>🐻 BEAR</strong><small>Catch Short · Dodge Long liquidations</small></button>
+            </div>
+            <p class="role-hint" id="role-hint" aria-live="polite">Choose Bull or Bear to begin.</p>
+            <button type="button" class="primary-button" id="start-button" disabled>START RUN <span>→</span></button>
             <p class="control-hint">TAP A LANE · OR USE ← → / 1 2 3</p>
           </div>
         </div>
@@ -56,8 +63,8 @@
     </section>
 
     <section class="how-to" aria-label="How to play">
-      <div><span class="step-number">01</span><h3>DODGE</h3><p>Red liquidation waves occupy a lane. Move before they arrive.</p></div>
-      <div><span class="step-number">02</span><h3>ABSORB</h3><p>Catch gold whale signals during calm periods to score and earn a shield.</p></div>
+      <div><span class="step-number">01</span><h3>CHOOSE</h3><p>Bulls catch Long positions; Bears catch Short positions.</p></div>
+      <div><span class="step-number">02</span><h3>DODGE</h3><p>Bulls avoid Short liquidations; Bears avoid Long liquidations. Bigger events score more.</p></div>
       <div><span class="step-number">03</span><h3>SURVIVE</h3><p>Every run is generated locally. Signals are fictional, not trading advice.</p></div>
     </section>
     <footer>Built for play, not trading. All event sizes and directions are simulated.</footer>

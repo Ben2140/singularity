@@ -8,18 +8,20 @@
   const overlay = $('overlay');
   const startButton = $('start-button');
   const laneButtons = [...document.querySelectorAll('[data-lane]')];
+  const roleButtons = [...document.querySelectorAll('[data-role]')];
   const LANES = 3;
   const MAX_SHIELDS = 3;
   const RUN_SECONDS = 60;
 
   let running = false;
+  let role = null;
   let lane = 1;
   let score = 0;
   let shields = MAX_SHIELDS;
   let elapsed = 0;
   let lastFrame = 0;
   let nextEvent = 0;
-  let nextWhale = 0;
+  let nextPosition = 0;
   let entities = [];
   let noticeTimeout;
   let animationId;
@@ -41,6 +43,22 @@
     $('time').textContent = String(Math.floor(elapsed));
     $('shields').textContent = '◆'.repeat(shields) + '◇'.repeat(MAX_SHIELDS - shields);
     $('shields').setAttribute('aria-label', `${shields} of ${MAX_SHIELDS} shields`);
+    $('role-status').textContent = role ? role.toUpperCase() : 'CHOOSE SIDE';
+  }
+
+  function chooseRole(nextRole) {
+    if (running || !['bull', 'bear'].includes(nextRole)) return;
+    role = nextRole;
+    roleButtons.forEach((button) => {
+      const selected = button.dataset.role === role;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+    startButton.disabled = false;
+    $('role-hint').textContent = role === 'bull'
+      ? 'Catch LONG positions · avoid SHORT liquidations'
+      : 'Catch SHORT positions · avoid LONG liquidations';
+    updateHud();
   }
 
   function moveTo(targetLane) {
@@ -54,17 +72,19 @@
     if (navigator.vibrate && running) navigator.vibrate(8);
   }
 
-  function addEntity(kind, targetLane) {
+  function addEntity(kind, side, targetLane) {
     const element = document.createElement('div');
-    element.className = `entity ${kind}`;
+    element.className = `entity ${kind} ${side}`;
     element.style.left = `${((targetLane + 0.5) / LANES) * 100}%`;
     entitiesEl.appendChild(element);
     const entity = {
       kind,
+      side,
       lane: targetLane,
+      value: Math.round((100 + Math.random() * 900) / 10) * 10_000,
       element,
       age: 0,
-      duration: kind === 'liquidation' ? 3.15 : 4.1,
+      duration: kind === 'liquidation' ? Math.max(2.2, 3.15 - elapsed * 0.008) : 4.1,
       warned: false,
       settled: false,
     };
@@ -72,66 +92,84 @@
     return entity;
   }
 
+  function isThreat(entity) {
+    return entity.kind === 'liquidation' && entity.side !== role;
+  }
+
   function renderEntity(entity) {
     const progress = Math.min(entity.age / entity.duration, 1);
     const y = 82 + progress * (arena.clientHeight - 160);
     entity.element.style.top = `${y}px`;
+    const value = `$${Math.round(entity.value / 1000)}K SIM`;
     if (entity.kind === 'liquidation') {
-      entity.element.innerHTML = `<span>LIQUIDATION</span><small>${Math.floor(80 + Math.random() * 920)}K SIM</small><span class="bar" style="width:${Math.max(4, (1 - progress) * 100)}%"></span>`;
+      const label = entity.side === 'long' ? 'LONG LIQUIDATION' : 'SHORT LIQUIDATION';
+      entity.element.innerHTML = `<span>${label}</span><small>${value}</small><span class="bar" style="width:${Math.max(4, (1 - progress) * 100)}%"></span>`;
     } else {
-      entity.element.innerHTML = '<span>WHALE OPEN</span><small>SIM SIGNAL · CATCH</small><span class="bar" style="width:100%"></span>';
+      entity.element.innerHTML = `<span>${entity.side.toUpperCase()} POSITION</span><small>${value} · CATCH</small><span class="bar" style="width:${Math.max(4, (1 - progress) * 100)}%"></span>`;
     }
   }
 
   function spawnLiquidation() {
-    // Each event is a fictional local-game hazard; it does not come from a market feed.
+    const side = Math.random() < 0.5 ? 'long' : 'short';
     const targetLane = Math.floor(Math.random() * LANES);
-    const entity = addEntity('liquidation', targetLane);
-    entity.duration = Math.max(2.2, 3.15 - elapsed * 0.008);
-    $('market-state').textContent = 'WAVE INBOUND';
-    $('market-state').style.color = 'var(--red)';
-    $('ticker-text').textContent = `SIMULATED LIQUIDATION WAVE — lane ${targetLane + 1} · fictional event`;
-    setNotice(`WAVE IN LANE ${targetLane + 1} — MOVE!`, 'danger');
+    addEntity('liquidation', side, targetLane);
+    const threat = side !== role;
+    $('market-state').textContent = threat ? 'DANGER INBOUND' : 'LIQUIDATION FLOW';
+    $('market-state').style.color = threat ? 'var(--red)' : 'var(--gold)';
+    $('ticker-text').textContent = `SIMULATED ${side.toUpperCase()} LIQUIDATION — lane ${targetLane + 1} · fictional event`;
+    setNotice(threat ? `${side.toUpperCase()} LIQUIDATION — MOVE!` : `${side.toUpperCase()} FLOW — WATCH FOR VALUE`, threat ? 'danger' : 'reward');
   }
 
-  function spawnWhale() {
+  function spawnPosition() {
     const targetLane = Math.floor(Math.random() * LANES);
-    const entity = addEntity('whale', targetLane);
+    const entity = addEntity('position', role, targetLane);
     entity.duration = 4.1;
-    $('market-state').textContent = 'CALM WINDOW';
+    $('market-state').textContent = `${role.toUpperCase()} SETUP`;
     $('market-state').style.color = 'var(--gold)';
-    $('ticker-text').textContent = `SIMULATED WHALE OPENING — lane ${targetLane + 1} · fictional event`;
-    setNotice(`CALM WINDOW — CATCH THE WHALE`, 'reward');
+    $('ticker-text').textContent = `SIMULATED ${role.toUpperCase()} POSITION — lane ${targetLane + 1} · fictional event`;
+    setNotice(`CATCH THE ${role.toUpperCase()} POSITION`, 'reward');
+  }
+
+  function valuePoints(value, base = 25) {
+    return base + Math.floor(value / 100_000) * 25;
   }
 
   function settleEntity(entity) {
     if (entity.settled) return;
     entity.settled = true;
     if (entity.kind === 'liquidation') {
-      if (entity.lane === lane) {
-        if (shields > 0) {
-          shields -= 1;
-          score = Math.max(0, score - 50);
-          setNotice('WAVE HIT — SHIELD LOST', 'danger');
-          if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
-          if (shields <= 0) endRun();
+      if (isThreat(entity)) {
+        if (entity.lane === lane) {
+          if (shields > 0) {
+            shields -= 1;
+            score = Math.max(0, score - 50);
+            setNotice('LIQUIDATED — SHIELD LOST', 'danger');
+            if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+            if (shields <= 0) endRun();
+          } else {
+            endRun();
+          }
         } else {
-          endRun();
+          const points = valuePoints(entity.value);
+          score += points;
+          setNotice(`DODGED ${entity.side.toUpperCase()} WAVE +${points}`, 'reward');
         }
-      } else {
-        score += 25;
-        setNotice('WAVE DODGED +25');
+      } else if (entity.lane === lane) {
+        const points = valuePoints(entity.value, 50);
+        score += points;
+        setNotice(`CAUGHT ${entity.side.toUpperCase()} FLOW +${points}`, 'reward');
       }
       $('market-state').textContent = 'AFTERSHOCK';
       $('market-state').style.color = 'var(--muted)';
     } else if (entity.lane === lane) {
-      score += 150;
+      const points = valuePoints(entity.value, 100);
+      score += points;
       shields = Math.min(MAX_SHIELDS, shields + 1);
-      setNotice('WHALE ABSORBED +150 · SHIELD UP', 'reward');
-      $('ticker-text').textContent = 'WHALE SIGNAL ABSORBED — +150 points, shield restored';
+      setNotice(`${entity.side.toUpperCase()} CAUGHT +${points} · SHIELD UP`, 'reward');
+      $('ticker-text').textContent = `${entity.side.toUpperCase()} POSITION CAUGHT — +${points} points, shield restored`;
       if (navigator.vibrate) navigator.vibrate(20);
     } else {
-      setNotice('WHALE MISSED — NEXT CALM WINDOW');
+      setNotice(`${entity.side.toUpperCase()} POSITION MISSED`, '');
     }
     updateHud();
   }
@@ -146,7 +184,7 @@
     $('overlay-icon').textContent = '◌';
     $('overlay-eyebrow').textContent = 'RUN COMPLETE';
     $('overlay-title').textContent = shields <= 0 ? 'Liquidity depleted.' : 'Simulation complete.';
-    $('overlay-copy').textContent = `Score ${score} · survived ${Math.floor(elapsed)} seconds. Every event was fictional and generated in your browser.`;
+    $('overlay-copy').textContent = `${role.toUpperCase()} run · score ${score} · survived ${Math.floor(elapsed)} seconds. Higher-value simulated events award more points.`;
     startButton.innerHTML = 'PLAY AGAIN <span>→</span>';
     overlay.classList.remove('hidden');
   }
@@ -168,20 +206,20 @@
     if (elapsed >= nextEvent) {
       spawnLiquidation();
       nextEvent = elapsed + Math.max(2.5, 5.3 - elapsed * 0.025) + Math.random() * 2.2;
-      nextWhale = elapsed + 1.6 + Math.random() * 1.3;
+      nextPosition = Math.max(nextPosition, elapsed + 1.6 + Math.random() * 1.3);
     }
 
-    const activeWave = entities.some((entity) => entity.kind === 'liquidation' && !entity.settled);
-    if (!activeWave && elapsed >= nextWhale && Math.random() < 0.045) {
-      spawnWhale();
-      nextWhale = elapsed + 4.5;
+    const activeThreat = entities.some((entity) => !entity.settled && isThreat(entity));
+    if (!activeThreat && elapsed >= nextPosition) {
+      spawnPosition();
+      nextPosition = elapsed + 4.5 + Math.random() * 2;
     }
 
     for (const entity of entities) {
       if (entity.settled) continue;
       entity.age += delta;
       renderEntity(entity);
-      if (!entity.warned && entity.kind === 'liquidation' && entity.age > entity.duration - 0.85) {
+      if (!entity.warned && isThreat(entity) && entity.age > entity.duration - 0.85) {
         entity.warned = true;
         if (entity.lane === lane) setNotice('IMPACT IMMINENT — SWITCH LANES!', 'danger');
       }
@@ -194,10 +232,14 @@
       return false;
     });
     updateHud();
-    animationId = requestAnimationFrame(frame);
+    if (running) animationId = requestAnimationFrame(frame);
   }
 
   function startRun() {
+    if (!role) {
+      setNotice('PICK BULL OR BEAR FIRST');
+      return;
+    }
     cancelAnimationFrame(animationId);
     entities.forEach((entity) => entity.element.remove());
     entities = [];
@@ -206,7 +248,7 @@
     elapsed = 0;
     lastFrame = 0;
     nextEvent = 1.8;
-    nextWhale = 3.2;
+    nextPosition = 3.2;
     lane = 1;
     running = true;
     moveTo(lane);
@@ -217,10 +259,15 @@
     $('notice').textContent = 'WATCH THE LANES';
     $('notice').style.color = '';
     $('overlay-icon').textContent = '◈';
+    $('overlay-eyebrow').textContent = 'SIMULATION MODE';
+    $('overlay-title').textContent = 'Can you stay liquid?';
+    $('overlay-copy').textContent = 'Catch positions that match your side and dodge the opposing side’s liquidation waves.';
+    startButton.innerHTML = 'START RUN <span>→</span>';
     overlay.classList.add('hidden');
     animationId = requestAnimationFrame(frame);
   }
 
+  roleButtons.forEach((button) => button.addEventListener('click', () => chooseRole(button.dataset.role)));
   laneButtons.forEach((button) => button.addEventListener('click', () => moveTo(Number(button.dataset.lane))));
   startButton.addEventListener('click', startRun);
   document.addEventListener('keydown', (event) => {
@@ -237,6 +284,7 @@
     touchStartX = null;
   }, { passive: true });
 
+  startButton.disabled = true;
   moveTo(lane);
   updateHud();
 })();

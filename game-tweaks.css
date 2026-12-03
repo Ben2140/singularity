@@ -1,0 +1,19 @@
+/* Bull/Bear role selection and directional event styling. */
+.role-status{font:500 11px 'DM Mono',monospace;letter-spacing:.12em;color:var(--gold);white-space:nowrap}
+.role-picker{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:20px 0 8px}
+.role-button{display:grid;gap:7px;min-height:75px;padding:13px 10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.role-button:hover{transform:translateY(-2px);border-color:var(--gold)}
+.role-button strong{font-size:14px;letter-spacing:.06em}
+.role-button small{color:var(--muted);font-size:11px;line-height:1.35}
+.role-button.selected{border-color:var(--gold);background:#292719;box-shadow:0 0 0 1px var(--gold) inset}
+.bear-button.selected{border-color:var(--cyan);background:#172725;box-shadow:0 0 0 1px var(--cyan) inset}
+.role-hint{min-height:18px;margin:8px 0 14px;color:var(--gold);font-size:12px}
+.primary-button:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.4)}
+.entity.long{border-color:var(--cyan)}
+.entity.short{border-color:var(--red)}
+.entity.position{border-color:var(--gold);box-shadow:0 0 18px #ffcf7040}
+.entity.position.long{color:var(--cyan)}
+.entity.position.short{color:var(--red)}
+.entity.liquidation.long{border-color:var(--cyan)}
+.entity.liquidation.short{border-color:var(--red)}
+@media(max-width:520px){.role-picker{grid-template-columns:1fr}.role-button{min-height:64px}.role-status{font-size:9px}}
