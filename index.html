@@ -6,8 +6,9 @@
   <meta name="theme-color" content="#10131e">
   <meta name="description" content="A mobile-friendly simulated market game. Choose Bull or Bear, catch position bubbles, and dodge liquidation spikes.">
   <title>Liquidation Escape — Simulation</title>
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="game-tweaks.css">
+  <link rel="stylesheet" href="styles.css?v=0.4.0">
+  <link rel="stylesheet" href="game-tweaks.css?v=0.4.0">
+  <link rel="stylesheet" href="bubble-mobile.css?v=0.4.0">
 </head>
 <body>
   <main class="app">
@@ -67,8 +68,9 @@
       <div><span class="step-number">02</span><h3>CATCH & DODGE</h3><p>Pop position bubbles and steer clear of spiked opposing liquidations.</p></div>
       <div><span class="step-number">03</span><h3>SURVIVE</h3><p>Every run is generated locally. Signals are fictional, not trading advice.</p></div>
     </section>
-    <footer>Built for play, not trading. All event sizes and directions are simulated.</footer>
+    <footer>Built for play, not trading. All event sizes and directions are simulated.<span class="site-version" title="Bubble design test build 0.4.0">v0.4.0 · BUBBLE TEST</span></footer>
   </main>
-  <script src="game.js" defer></script>
+  <script src="bubble-ui.js?v=0.4.0" defer></script>
+  <script src="game.js?v=0.4.0" defer></script>
 </body>
 </html>
