@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080b10">
-  <meta name="description" content="Live Hyperliquid market screener showing tickers and prices ranked by 15-minute trade count.">
-  <title>Singularity — Hyperliquid Ticks Screener</title>
+  <meta name="description" content="Live Hyperliquid screener: top 10 tickers ranked by number of trades in the last 15 minutes, with current prices.">
+  <title>Singularity — 15m Ticks Screener</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,16 +16,16 @@
 <body>
   <div class="shell">
     <header class="topbar">
-      <a class="brand" href="#top"><span class="brand-icon" aria-hidden="true">▥</span> singularity<span class="green">.</span><span class="brand-tag">HYPERLIQUID SCREENER</span></a>
+      <a class="brand" href="#top"><span class="brand-icon" aria-hidden="true">▥</span> singularity<span class="green">.</span><span class="brand-tag">MARKET SCREENER</span></a>
       <div class="screener-status"><i class="live-dot"></i><span id="connection-state">CONNECTING</span><span class="muted">/</span><time id="clock">--:--:-- UTC</time></div>
     </header>
     <main id="top" class="layout">
       <section class="panel tickers live-panel" id="movers" aria-labelledby="movers-title">
-        <div class="panel-head"><div><div class="eyebrow"><i class="live-dot"></i> HYPERLIQUID PERPETUALS <span>/ LAST 15 MINUTES</span></div><h1 id="movers-title">Most traded<span class="green">.</span></h1></div><span class="market-count" id="market-count">— MARKETS</span></div>
-        <div class="screener-toolbar"><p>Ranked by number of trades in the last 15 minutes</p><label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" class="search" type="search" placeholder="Filter ticker" aria-label="Filter ticker"><kbd>/</kbd></label></div>
+        <div class="panel-head"><div><div class="eyebrow"><i class="live-dot"></i> HYPERLIQUID PERPETUALS <span>/ 15-MINUTE TRADES</span></div><h1 id="movers-title">Most traded<span class="green">.</span></h1></div><span class="market-count" id="market-count">— PAIRS</span></div>
+        <div class="screener-toolbar"><p>Top 10 tickers by executed trades over the latest 15-minute candle</p><label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" class="search" type="search" placeholder="Filter ticker" aria-label="Filter ticker"><kbd>/</kbd></label></div>
         <div class="table-scroll screener-table-wrap">
           <table class="screener-table">
-            <thead><tr><th>#</th><th>TICKER</th><th class="right">PRICE</th></tr></thead>
+            <thead><tr><th class="rank-heading">#</th><th>TICKER</th><th class="right">PRICE</th><th class="right">TICKS · 15M</th></tr></thead>
             <tbody id="ticker-rows"></tbody>
           </table>
           <p id="empty" class="empty" hidden>No matching tickers.</p>

@@ -33,12 +33,12 @@ async function postInfo(payload) {
 }
 function renderMarkets() {
   const query = $('#search').value.trim().toLowerCase();
-  const sorted = [...markets].sort((a, b) => b.trades15m - a.trades15m);
-  const visible = sorted.filter((market) => market.coin.toLowerCase().includes(query)).slice(0, TOP_LIMIT);
-  $('#ticker-rows').innerHTML = visible.map((market, index) => `<tr><td class="rank">${String(index + 1).padStart(2, '0')}</td><td><b class="symb">${escapeHTML(market.coin)}</b><small class="company">PERP</small></td><td class="right mono price-cell">${price(market.mark)}</td></tr>`).join('');
+  const ranked = [...markets].filter((market) => Number.isFinite(market.trades15m)).sort((a, b) => b.trades15m - a.trades15m);
+  const visible = ranked.filter((market) => market.coin.toLowerCase().includes(query)).slice(0, TOP_LIMIT);
+  $('#ticker-rows').innerHTML = visible.map((market, index) => `<tr><td class="rank">${String(index + 1).padStart(2, '0')}</td><td><b class="symb">${escapeHTML(market.coin)}</b><small class="company">PERP</small></td><td class="right mono price-cell">${price(market.mark)}</td><td class="right mono ticks-cell">${market.trades15m.toLocaleString('en-US')}</td></tr>`).join('');
   $('#empty').hidden = visible.length > 0;
-  $('#market-loading').hidden = markets.length > 0;
-  $('#market-count').textContent = `${markets.length} MARKETS`;
+  $('#market-loading').hidden = ranked.length > 0;
+  $('#market-count').textContent = `${ranked.length} PAIRS SCANNED`;
 }
 async function refreshCandles() {
   if (candlesBusy || !markets.length) return;
@@ -57,7 +57,7 @@ async function refreshCandles() {
           const candle = candles[candles.length - 1];
           const open = safeNumber(candle.o);
           const close = safeNumber(candle.c);
-          if (open <= 0) continue;
+          if (open <= 0 || !Number.isFinite(Number(candle.n))) continue;
           market.candleOpen = open;
           market.trades15m = Math.max(0, Math.trunc(safeNumber(candle.n)));
           market.candleTime = safeNumber(candle.t);
@@ -68,12 +68,10 @@ async function refreshCandles() {
       }
     });
     await Promise.all(workers);
-    markets = markets.filter((market) => Number.isFinite(market.trades15m));
     renderMarkets();
     $('#market-updated').textContent = `UPDATED ${new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }).format(new Date())} UTC`;
-    $('#market-status').textContent = `Top 10 markets by Hyperliquid trades · last 15 minutes`;
-  } catch (error) {
-    $('#market-status').textContent = `15-minute trade data unavailable: ${error.message}`;
+    const scanned = candidates.filter((market) => Number.isFinite(market.trades15m)).length;
+    $('#market-status').textContent = scanned ? `Showing top 10 of ${scanned} scanned Hyperliquid perpetuals · latest 15m candle` : '15-minute trade counts unavailable';
   } finally {
     candlesBusy = false;
   }
