@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080b10">
-  <meta name="description" content="Live Hyperliquid market screener ranked by 15-minute price moves, with tickers, prices, and trade counts.">
-  <title>Singularity — Hyperliquid 15m Screener</title>
+  <meta name="description" content="Live Hyperliquid market screener showing tickers and prices ranked by 15-minute trade count.">
+  <title>Singularity — Hyperliquid Ticks Screener</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -21,11 +21,11 @@
     </header>
     <main id="top" class="layout">
       <section class="panel tickers live-panel" id="movers" aria-labelledby="movers-title">
-        <div class="panel-head"><div><div class="eyebrow"><i class="live-dot"></i> HYPERLIQUID PERPETUALS <span>/ 15-MINUTE</span></div><h1 id="movers-title">Top movers<span class="green">.</span></h1></div><span class="market-count" id="market-count">— MARKETS</span></div>
-        <div class="screener-toolbar"><p>Ranked by 15-minute price change · live prices</p><label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" class="search" type="search" placeholder="Filter ticker" aria-label="Filter ticker"><kbd>/</kbd></label></div>
+        <div class="panel-head"><div><div class="eyebrow"><i class="live-dot"></i> HYPERLIQUID PERPETUALS <span>/ LAST 15 MINUTES</span></div><h1 id="movers-title">Most traded<span class="green">.</span></h1></div><span class="market-count" id="market-count">— MARKETS</span></div>
+        <div class="screener-toolbar"><p>Ranked by number of trades in the last 15 minutes</p><label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" class="search" type="search" placeholder="Filter ticker" aria-label="Filter ticker"><kbd>/</kbd></label></div>
         <div class="table-scroll screener-table-wrap">
           <table class="screener-table">
-            <thead><tr><th>#</th><th>TICKER</th><th class="right">PRICE</th><th class="right">15M CHANGE</th><th class="right">15M TRADES</th></tr></thead>
+            <thead><tr><th>#</th><th>TICKER</th><th class="right">PRICE</th></tr></thead>
             <tbody id="ticker-rows"></tbody>
           </table>
           <p id="empty" class="empty" hidden>No matching tickers.</p>

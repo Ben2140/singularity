@@ -5,7 +5,6 @@ const TOP_LIMIT = 10;
 const CANDLE_REFRESH_MS = 60000;
 const $ = (selector) => document.querySelector(selector);
 let markets = [];
-let selected = '';
 let marketSocket;
 let socketRetry = 0;
 let snapshotBusy = false;
@@ -34,9 +33,9 @@ async function postInfo(payload) {
 }
 function renderMarkets() {
   const query = $('#search').value.trim().toLowerCase();
-  const sorted = [...markets].sort((a, b) => b.change15m - a.change15m);
+  const sorted = [...markets].sort((a, b) => b.trades15m - a.trades15m);
   const visible = sorted.filter((market) => market.coin.toLowerCase().includes(query)).slice(0, TOP_LIMIT);
-  $('#ticker-rows').innerHTML = visible.map((market, index) => `<tr><td class="rank">${String(index + 1).padStart(2, '0')}</td><td><b class="symb">${escapeHTML(market.coin)}</b><small class="company">PERP</small></td><td class="right mono price-cell">${price(market.mark)}</td><td class="right"><span class="change ${market.change15m >= 0 ? 'gain' : 'loss'}">${market.change15m >= 0 ? '+' : ''}${market.change15m.toFixed(2)}%</span></td><td class="right mono trades-cell">${market.trades15m.toLocaleString('en-US')}</td></tr>`).join('');
+  $('#ticker-rows').innerHTML = visible.map((market, index) => `<tr><td class="rank">${String(index + 1).padStart(2, '0')}</td><td><b class="symb">${escapeHTML(market.coin)}</b><small class="company">PERP</small></td><td class="right mono price-cell">${price(market.mark)}</td></tr>`).join('');
   $('#empty').hidden = visible.length > 0;
   $('#market-loading').hidden = markets.length > 0;
   $('#market-count').textContent = `${markets.length} MARKETS`;
@@ -60,21 +59,21 @@ async function refreshCandles() {
           const close = safeNumber(candle.c);
           if (open <= 0) continue;
           market.candleOpen = open;
-          market.change15m = (market.mark / open - 1) * 100;
           market.trades15m = Math.max(0, Math.trunc(safeNumber(candle.n)));
           market.candleTime = safeNumber(candle.t);
           if (!market.mark && close > 0) market.mark = close;
         } catch (error) {
-          console.warn(`Could not load 15-minute candle for ${market.coin}`, error);
+          console.warn(`Could not load 15-minute trade count for ${market.coin}`, error);
         }
       }
     });
     await Promise.all(workers);
-    const usable = markets.filter((market) => Number.isFinite(market.change15m));
-    markets = usable;
+    markets = markets.filter((market) => Number.isFinite(market.trades15m));
     renderMarkets();
     $('#market-updated').textContent = `UPDATED ${new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }).format(new Date())} UTC`;
-    $('#market-status').textContent = `Top 10 by 15-minute move · scanning ${Math.min(CANDLES_TO_SCAN, markets.length)} highest-volume markets`;
+    $('#market-status').textContent = `Top 10 markets by Hyperliquid trades · last 15 minutes`;
+  } catch (error) {
+    $('#market-status').textContent = `15-minute trade data unavailable: ${error.message}`;
   } finally {
     candlesBusy = false;
   }
@@ -91,19 +90,15 @@ async function refreshMarkets() {
     markets = meta.universe.map((asset, index) => {
       const context = contexts[index] || {};
       const old = previous.get(asset.name);
-      const mark = safeNumber(context.markPx || context.midPx || old?.mark);
-      const volume = safeNumber(context.dayNtlVlm);
       return {
         coin: asset.name,
-        mark,
-        volume,
-        candleOpen: old?.candleOpen || 0,
-        change15m: old?.candleOpen && mark ? (mark / old.candleOpen - 1) * 100 : Number.NaN,
-        trades15m: old?.trades15m || 0
+        mark: safeNumber(context.markPx || context.midPx || old?.mark),
+        volume: safeNumber(context.dayNtlVlm),
+        trades15m: old?.trades15m ?? Number.NaN
       };
     }).filter((market) => market.mark > 0);
     $('#connection-state').textContent = 'LIVE';
-    $('#market-status').textContent = 'Fetching 15-minute candles…';
+    $('#market-status').textContent = 'Loading 15-minute trade counts…';
     renderMarkets();
     await refreshCandles();
   } catch (error) {
@@ -116,11 +111,8 @@ async function refreshMarkets() {
 }
 function updateLivePrices(mids) {
   markets.forEach((market) => {
-    if (!mids[market.coin]) return;
     const mark = safeNumber(mids[market.coin]);
-    if (!mark) return;
-    market.mark = mark;
-    if (market.candleOpen) market.change15m = (mark / market.candleOpen - 1) * 100;
+    if (mark > 0) market.mark = mark;
   });
   renderMarkets();
 }
