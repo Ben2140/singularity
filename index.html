@@ -4,13 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080b10">
-  <meta name="description" content="Singularity market radar: top movers, market news, and social trade flow.">
+  <meta name="description" content="Singularity market radar: top movers, market news, social trade flow, and Hyperliquid trader positions.">
   <title>Singularity — Market Radar</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="traders.css">
   <script src="app.js" defer></script>
+  <script src="traders.js" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -21,8 +23,8 @@
     </header>
     <main id="top" class="layout">
       <section class="panel tickers" id="movers" aria-labelledby="movers-title">
-        <div class="panel-head"><div><div class="eyebrow">MARKET PULSE <span>/ NYSE · NASDAQ</span></div><h1 id="movers-title">Top movers<span class="green">.</span></h1></div><div class="index"><small>S&amp;P 500</small><strong>5,842.47</strong><span class="up">+0.68%</span></div></div>
-        <div class="toolbar"><div class="filters"><button class="filter active" data-filter="all">Top 10</button><button class="filter" data-filter="gainers">Gainers</button><button class="filter" data-filter="active">Most active</button></div><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find ticker" aria-label="Find ticker"></label></div>
+        <div class="panel-head"><div><div class="eyebrow">MARKET PULSE <span>/ NYSE · NASDAQ</span></div><h1 id="movers-title">Top movers<span class="green">.</span></h1></div><div class="index"><span class="muted">MARKET</span><b>US EQUITIES</b></div></div>
+        <div class="toolbar"><div class="filters"><button class="filter active" data-filter="all">Top 10</button><button class="filter" data-filter="gainers">Gainers</button><button class="filter" data-filter="active">Most active</button></div><label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" class="search" type="search" placeholder="Search ticker" aria-label="Search ticker"><kbd>/</kbd></label></div>
         <div class="table-scroll"><table><thead><tr><th>#</th><th>TICKER</th><th class="right">PRICE</th><th class="right">CHANGE</th><th>15 SEC TICKS</th><th class="right volume">VOLUME</th></tr></thead><tbody id="ticker-rows"></tbody></table><p id="empty" class="empty" hidden>No matching tickers.</p></div>
         <div class="table-foot"><span><i class="live-dot"></i> Demo prices update every <b>15 sec</b></span><span id="countdown">Next tick in 15s</span></div>
         <div class="selection"><span>SELECTED</span><b id="selected-symbol">NVDA</b><span id="selected-name">NVIDIA Corporation</span><strong id="selected-price">$142.87</strong></div>
@@ -38,9 +40,15 @@
         <div class="subfilters social-filters"><button class="social-filter active" data-social="all">All flow</button><button class="social-filter" data-social="bullish">Bullish</button><button class="social-filter" data-social="bearish">Bearish</button></div>
         <div id="trade-list"></div><p class="footnote">ⓘ Illustrative social posts · Not investment advice</p>
       </section>
+      <section class="panel traders" id="top-traders" aria-labelledby="traders-title">
+        <div class="panel-head traders-head"><div><div class="eyebrow"><i class="live-dot"></i> HYPERLIQUID <span>/ PUBLIC ON-CHAIN DATA</span></div><h2 id="traders-title">Top profitable traders</h2><p class="traders-intro">Best 30-day performers with open positions, ranked by realized period PnL.</p></div><button id="traders-refresh" class="traders-refresh" type="button"><span aria-hidden="true">↻</span> Refresh</button></div>
+        <div class="traders-meta"><span id="traders-status" role="status" aria-live="polite">Loading Hyperliquid leaderboard…</span><span>Open positions may change at any time</span></div>
+        <div id="traders-list" class="traders-list"></div>
+        <p class="traders-disclaimer">Public wallet data, not verified identities. Performance is historical and not a recommendation. Hyperliquid data is fetched directly from its public API; coverage links open current news search results.</p>
+      </section>
     </main>
-    <footer><span>Singularity · Market intelligence, at a glance.</span><span>DEMO ONLY · No live market, news, or social data</span></footer>
-    <nav class="mobile-nav" aria-label="Dashboard sections"><a href="#movers">01 &nbsp; Movers</a><a href="#news">02 &nbsp; News</a><a href="#social">03 &nbsp; Flow</a></nav>
+    <footer><span>Singularity · Market intelligence, at a glance.</span><span>DEMO ONLY · Equities, news, and social data are illustrative</span></footer>
+    <nav class="mobile-nav" aria-label="Dashboard sections"><a href="#movers">01 &nbsp; Movers</a><a href="#news">02 &nbsp; News</a><a href="#social">03 &nbsp; Flow</a><a href="#top-traders">04 &nbsp; Traders</a></nav>
   </div>
 </body>
 </html>
