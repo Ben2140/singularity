@@ -1,23 +1,15 @@
-# Liquidation Escape (Simulation)
+# Singularity — Market Radar
 
-A mobile-friendly, simulation-only market survival arcade game designed for GitHub Pages and future Telegram Mini App testing.
+A mobile-friendly static market dashboard with a top-10 ticker board, market-news feed, and social trade-flow panel.
 
-## Play
+## Demo
 
-Open `index.html` in a browser, or serve this directory with any static web server. The game has no build step or runtime dependencies. Tap one of the three lane buttons to move; keyboard controls `1`, `2`, `3`, and the left/right arrows are also supported.
+The page is now the root site for this repository and is deployed via GitHub Pages. It uses illustrative demo prices, mock headlines, and fictional social posts. Simulated price ticks change every 15 seconds. No live market, news, or social data provider is connected.
 
-- Dodge fictional liquidation waves by moving out of their lane before impact.
-- Catch gold whale-opening signals during calm periods for points and a shield.
-- Survive for up to 60 seconds. Each run is generated locally in the browser.
+Features include ticker search, gainers and most-active filters, interactive ticker selection, breaking/macro news filters, social-flow filters, and a responsive layout with mobile section navigation.
 
-## Data and safety
+## Local preview
 
-This version uses **simulated events only**. It does not connect to Hyperliquid, fetch market data, connect a wallet, or place trades. Whale signals, liquidation sizes, and directions are fictional game events, not trading advice or predictions.
+Open `index.html` directly in a modern browser. No build step or dependencies are required.
 
-## Next stages
-
-1. Test the simulation on mobile and desktop; tune event pacing and controls.
-2. Add a clearly separated, read-only real-time data adapter only after the simulation is validated. Keep the simulation available as a fallback and label the data source and event timestamps.
-3. Test in Telegram's Mini App environment, then configure the Telegram bot and deployment flow. No live trading or wallet signing is part of the planned game integration.
-
-GitHub Pages can serve the static files directly from the repository root.
+> Demo information is illustrative only and is not investment advice.

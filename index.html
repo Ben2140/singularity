@@ -2,77 +2,45 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#10131e">
-  <meta name="description" content="A mobile-friendly Bull vs Bear arcade racer. Choose a side, dodge liquidation traffic, and race for a high score.">
-  <title>Liquidation Racer — Simulation</title>
-  <link rel="stylesheet" href="styles.css?v=0.5.0">
-  <link rel="stylesheet" href="racer.css?v=0.5.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b10">
+  <meta name="description" content="Singularity market radar: top movers, market news, and social trade flow.">
+  <title>Singularity — Market Radar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
 </head>
 <body>
-  <main class="app">
+  <div class="shell">
     <header class="topbar">
-      <a class="brand" href="#" aria-label="Liquidation Racer home"><span class="brand-mark">◈</span> LIQUIDATION RACER</a>
-      <span class="mode-badge"><span class="pulse-dot"></span> SIMULATION</span>
-      <span class="role-status" id="role-status" aria-live="polite">CHOOSE SIDE</span>
+      <a class="brand" href="#top"><span class="brand-icon" aria-hidden="true">▥</span> singularity<span class="green">.</span><span class="brand-tag">MARKET RADAR</span></a>
+      <div class="market-clock"><span class="live-dot"></span> US MARKET <span class="muted">/</span> <time id="clock">--:--:-- ET</time></div>
+      <span class="demo-tag">DEMO DATA</span>
     </header>
-
-    <section class="intro" aria-labelledby="page-title">
-      <p class="eyebrow">MARKET SURVIVAL ARCADE</p>
-      <h1 id="page-title">Pick a side.<br><span>Race the market.</span></h1>
-      <p class="intro-copy">Choose Bull or Bear, weave through liquidation traffic, and collect matching-side flows for bonus points.</p>
-    </section>
-
-    <section class="game-shell" aria-label="Racer game">
-      <div class="hud">
-        <div class="stat"><span class="stat-label">SCORE</span><strong id="score">0000</strong></div>
-        <div class="stat"><span class="stat-label">RACE TIME</span><strong><span id="time">0</span><small>s</small></strong></div>
-        <div class="stat shield-stat"><span class="stat-label">SHIELDS</span><strong id="shields" aria-label="3 shields">◆◆◆</strong></div>
-      </div>
-
-      <div class="arena racer-arena" id="arena" aria-label="Racing track. Swipe or tap a lane to steer and avoid opposing liquidation obstacles.">
-        <div class="race-skyline" aria-hidden="true"><span>SIMULATED MARKET CIRCUIT</span><span id="market-state">WAITING</span></div>
-        <div class="race-road" aria-hidden="true">
-          <i class="road-edge road-edge-left"></i><i class="road-edge road-edge-right"></i>
-          <i class="lane-dash lane-dash-one"></i><i class="lane-dash lane-dash-two"></i>
-          <i class="road-glow"></i>
-        </div>
-        <div class="notice" id="notice" role="status" aria-live="polite">Choose your side, then start racing.</div>
-        <div class="entities" id="entities" aria-hidden="true"></div>
-        <div class="player racer-car" id="player" aria-label="Your racer"><span class="car-window"></span><strong id="car-label">YOU</strong><i class="wheel wheel-front-left"></i><i class="wheel wheel-front-right"></i><i class="wheel wheel-back-left"></i><i class="wheel wheel-back-right"></i></div>
-        <div class="lane-controls" id="lane-controls" aria-label="Steer into a lane">
-          <button type="button" data-lane="0" aria-label="Steer left">◀</button>
-          <button type="button" data-lane="1" aria-label="Steer center">●</button>
-          <button type="button" data-lane="2" aria-label="Steer right">▶</button>
-        </div>
-        <div class="overlay" id="overlay">
-          <div class="overlay-card">
-            <span class="overlay-icon" id="overlay-icon">🏁</span>
-            <p class="eyebrow" id="overlay-eyebrow">SIMULATION RACE</p>
-            <h2 id="overlay-title">Choose your side</h2>
-            <p id="overlay-copy">Race through simulated market traffic. Avoid the liquidation side that threatens your position.</p>
-            <div class="role-picker" role="group" aria-label="Choose Bull or Bear">
-              <button type="button" class="role-button bull-button" data-role="bull" aria-pressed="false"><strong>🐂 BULL</strong><small>Long racer · dodge Short liquidations</small></button>
-              <button type="button" class="role-button bear-button" data-role="bear" aria-pressed="false"><strong>🐻 BEAR</strong><small>Short racer · dodge Long liquidations</small></button>
-            </div>
-            <p class="role-hint" id="role-hint" aria-live="polite">Pick a side to unlock the starting grid.</p>
-            <button type="button" class="primary-button" id="start-button" disabled>START RACE <span>→</span></button>
-            <p class="control-hint">SWIPE · TAP A LANE · OR USE ← →</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="ticker" aria-live="polite"><span class="ticker-dot"></span><span id="ticker-text">SIMULATED EVENTS ONLY — no live market data or real orders</span></div>
-      <p class="mobile-hint">Swipe or tap left, center, or right to steer.</p>
-    </section>
-
-    <section class="how-to" aria-label="How to race">
-      <div><span class="step-number">01</span><h3>PICK A SIDE</h3><p>Bulls race Long; Bears race Short. The opposite liquidation side is your hazard.</p></div>
-      <div><span class="step-number">02</span><h3>WEAVE</h3><p>Switch lanes to avoid red liquidation traffic. Matching-side flow gives bonus points.</p></div>
-      <div><span class="step-number">03</span><h3>GO THE DISTANCE</h3><p>Keep your shields intact and beat your score. All events are fictional simulations.</p></div>
-    </section>
-    <footer>Built for play, not trading. All race events are simulated.<span class="site-version">v0.5.0 · RACER TEST</span></footer>
-  </main>
-  <script src="game.js?v=0.5.0" defer></script>
+    <main id="top" class="layout">
+      <section class="panel tickers" id="movers" aria-labelledby="movers-title">
+        <div class="panel-head"><div><div class="eyebrow">MARKET PULSE <span>/ NYSE · NASDAQ</span></div><h1 id="movers-title">Top movers<span class="green">.</span></h1></div><div class="index"><small>S&amp;P 500</small><strong>5,842.47</strong><span class="up">+0.68%</span></div></div>
+        <div class="toolbar"><div class="filters"><button class="filter active" data-filter="all">Top 10</button><button class="filter" data-filter="gainers">Gainers</button><button class="filter" data-filter="active">Most active</button></div><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find ticker" aria-label="Find ticker"></label></div>
+        <div class="table-scroll"><table><thead><tr><th>#</th><th>TICKER</th><th class="right">PRICE</th><th class="right">CHANGE</th><th>15 SEC TICKS</th><th class="right volume">VOLUME</th></tr></thead><tbody id="ticker-rows"></tbody></table><p id="empty" class="empty" hidden>No matching tickers.</p></div>
+        <div class="table-foot"><span><i class="live-dot"></i> Demo prices update every <b>15 sec</b></span><span id="countdown">Next tick in 15s</span></div>
+        <div class="selection"><span>SELECTED</span><b id="selected-symbol">NVDA</b><span id="selected-name">NVIDIA Corporation</span><strong id="selected-price">$142.87</strong></div>
+      </section>
+      <section class="panel news" id="news" aria-labelledby="news-title">
+        <div class="panel-head"><div><div class="eyebrow"><i class="live-dot"></i> LIVE WIRE</div><h2 id="news-title">Market news</h2></div><span class="count" id="news-count">04</span></div>
+        <div class="subfilters"><button class="news-filter active" data-news="all">All</button><button class="news-filter" data-news="breaking">Breaking</button><button class="news-filter" data-news="macro">Macro</button></div>
+        <div id="news-list"></div><p class="footnote">✓ Demo headlines with credible-source labels</p>
+      </section>
+      <section class="panel social" id="social" aria-labelledby="social-title">
+        <div class="panel-head"><div><div class="eyebrow">CROWD SIGNAL <span>/ SOCIAL</span></div><h2 id="social-title">Trade flow</h2></div><span class="live-label"><i class="live-dot"></i> DEMO</span></div>
+        <div class="sentiment"><div><span>COMMUNITY SENTIMENT</span><b class="up">BULLISH 68%</b></div><div class="bar"><i></i></div><small><span>BEARISH 32%</span><span>BULLISH 68%</span></small></div>
+        <div class="subfilters social-filters"><button class="social-filter active" data-social="all">All flow</button><button class="social-filter" data-social="bullish">Bullish</button><button class="social-filter" data-social="bearish">Bearish</button></div>
+        <div id="trade-list"></div><p class="footnote">ⓘ Illustrative social posts · Not investment advice</p>
+      </section>
+    </main>
+    <footer><span>Singularity · Market intelligence, at a glance.</span><span>DEMO ONLY · No live market, news, or social data</span></footer>
+    <nav class="mobile-nav" aria-label="Dashboard sections"><a href="#movers">01 &nbsp; Movers</a><a href="#news">02 &nbsp; News</a><a href="#social">03 &nbsp; Flow</a></nav>
+  </div>
 </body>
 </html>
