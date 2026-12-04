@@ -25,10 +25,10 @@
     </header>
     <main id="top" class="layout">
       <section class="panel tickers live-panel" id="movers" aria-labelledby="movers-title">
-        <div class="panel-head"><div><div class="eyebrow"><i class="live-dot"></i> HYPERLIQUID PERPS</div><h1 id="movers-title">Top movers<span class="green">.</span></h1></div><span class="live-label">LIVE</span></div>
+        <div class="panel-head"><div><div class="eyebrow"><i class="live-dot"></i> HYPERLIQUID PERPS <span>/ 15-MIN MOVE</span></div><h1 id="movers-title">Top movers<span class="green">.</span></h1></div><span class="live-label">LIVE</span></div>
         <div class="toolbar"><div class="filters"><button class="filter active" data-filter="all">Top 10</button><button class="filter" data-filter="gainers">Gainers</button><button class="filter" data-filter="active">Volume</button></div><label class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" class="search" type="search" placeholder="Search coin" aria-label="Search coin"><kbd>/</kbd></label></div>
-        <div class="table-scroll live-table-scroll"><table><thead><tr><th>#</th><th>COIN</th><th class="right">MARK</th><th class="right">24H</th><th class="right volume">VOLUME</th></tr></thead><tbody id="ticker-rows"></tbody></table><p id="empty" class="empty" hidden>No matching markets.</p></div>
-        <div class="table-foot"><span><i class="live-dot"></i> Hyperliquid market data</span><span id="market-updated">Connecting…</span></div>
+        <div class="table-scroll live-table-scroll"><table><thead><tr><th>#</th><th>TICKER</th><th class="right">PRICE</th><th class="right">15M MOVE</th><th class="right volume">24H VOLUME</th></tr></thead><tbody id="ticker-rows"></tbody></table><p id="empty" class="empty" hidden>No matching markets.</p></div>
+        <div class="table-foot"><span><i class="live-dot"></i> Ranked by current 15-minute candle move</span><span id="market-updated">Connecting…</span></div>
         <div class="selection"><span>SELECTED</span><b id="selected-symbol">—</b><span id="selected-name">Choose a market</span><strong id="selected-price">—</strong></div>
         <p id="market-status" class="live-status" role="status" aria-live="polite">Connecting to Hyperliquid…</p>
       </section>
