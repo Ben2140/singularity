@@ -1,15 +1,14 @@
-# Singularity — Market Radar
+# CryptoShelf
 
-A mobile-friendly static market dashboard with a top-10 ticker board, market-news feed, and social trade-flow panel.
+A mobile-friendly directory of useful crypto websites, arranged by category and searchable from one page. It replaces the previous market screener with a curated collection of market data, exchanges, news and research, DeFi and on-chain tools, wallets, and learning resources.
 
-## Demo
+## Features
 
-The page is now the root site for this repository and is deployed via GitHub Pages. It uses illustrative demo prices, mock headlines, and fictional social posts. Simulated price ticks change every 15 seconds. No live market, news, or social data provider is connected.
+- Search by site name, category, description, or keywords.
+- Filter the directory by category and save favorites locally in your browser.
+- Responsive, accessible layout with no build step or external runtime dependencies.
+- External services open in a new tab; this site does not connect wallets or handle funds.
 
-Features include ticker search, gainers and most-active filters, interactive ticker selection, breaking/macro news filters, social-flow filters, and a responsive layout with mobile section navigation.
+## Preview
 
-## Local preview
-
-Open `index.html` directly in a modern browser. No build step or dependencies are required.
-
-> Demo information is illustrative only and is not investment advice.
+Open `index.html` in a modern browser, or publish the repository with GitHub Pages. Site descriptions and links are provided for convenience and are not endorsements. Availability and services may change; verify a site's URL and do your own research before using it. Nothing here is financial advice.
