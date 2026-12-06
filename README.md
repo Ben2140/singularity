@@ -1,21 +1,16 @@
-# Wickbreaker — Liquidation Run
+# Wickbreaker — Live Market Run
 
-A mobile-friendly arcade game for Telegram Mini Apps and GitHub Pages. Choose a bull or bear bias, collect the other side's liquidation tokens, and dodge liquidation waves while daily and weekend levels frame the arena.
+A mobile-friendly Hyperliquid market arcade for Telegram Mini Apps and GitHub Pages. Choose the bull or bear character and guide its Pac-Man-inspired chomping mouth through real trade prints as they arrive.
+
+## Live data
+
+- BTC, ETH, and SOL mark prices and trade prints stream from Hyperliquid's public WebSocket API.
+- Executed buy-initiated and sell-initiated prints appear as moving pellets and in the recent-trades tape. The character chomps when prints reach it; this is a visual arcade treatment of executions, not a signal that a position or liquidation was swallowed.
+- Open interest is refreshed from public market context data. Daily and weekend levels are calculated from UTC daily candles, refreshed every five minutes.
+- Public market trades do not reveal whether the trade opens, adds to, reduces, or closes a position. The public stream does not give a global aggregate long/short position split or a global liquidation event feed. Therefore, the app does not label these prints as positions or liquidations.
 
 ## Run it
 
-Open `index.html` in a modern browser or publish the repository with GitHub Pages. No build step, wallet connection, or account is required. The game reads public market prices, trades, open interest, and daily candles from Hyperliquid; API or network availability can vary. The game remains playable if market data is unavailable.
+Open `index.html` in a modern browser or publish with GitHub Pages. No build step, wallet connection, or account is required. Move with ↑/↓ or W/S, touch-drag the arena, or use the on-screen arrows. Network/API availability may vary.
 
-## Data and gameplay
-
-- BTC, ETH, and SOL live mark prices use Hyperliquid's public `allMids` WebSocket subscription.
-- The live tape subscribes to public trades and totals their buy-initiated and sell-initiated notional over the previous 60 seconds. This is aggressive trade flow, **not** a count of open long/short positions: a trade can open, add to, reduce, or close a position.
-- Current open interest comes from Hyperliquid's public `metaAndAssetCtxs` snapshot and is refreshed periodically. It is total outstanding contracts, not a long-vs-short split.
-- Hyperliquid's public market feed does not expose a global real-time aggregate of all users' long/short positions. Individual positions require a wallet address and the user-state endpoint; this app does not collect addresses or track wallets.
-- Daily high/open/low and the most recent UTC Saturday–Sunday high/open/low are derived from Hyperliquid daily candles.
-- Arcade liquidation waves and score tokens are simulations, not a feed of actual liquidation events. The bull/bear characters open their mouths when they collect a token.
-- No orders are placed and the app never connects to a wallet. Practice only; not financial advice.
-
-## Controls
-
-Select Bull or Bear, then start a run. Move with ↑/↓ or W/S, touch-drag in the arena, or use the on-screen arrows. Bulls collect short-liquidation tokens and avoid long-liquidation waves; bears do the reverse.
+No orders are placed. This is a market-data arcade, not financial advice.
