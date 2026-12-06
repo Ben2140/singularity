@@ -2,60 +2,67 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f7f5">
-  <meta name="description" content="A simple directory of useful crypto markets, exchanges, research, wallets, and DeFi tools.">
-  <title>CryptoShelf — Crypto sites, neatly collected</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07100f">
+  <meta name="description" content="A market-level arcade game powered by Hyperliquid market data. Practice dodging liquidation waves around daily and weekend levels.">
+  <title>Wickbreaker — Liquidation Run</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
-  <script src="crypto-sites.js" defer></script>
+  <script src="game.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="#top" aria-label="CryptoShelf home"><span class="brand-mark" aria-hidden="true">◈</span> cryptoshelf<span class="brand-dot">.</span></a>
-    <a class="top-link" href="#directory">Browse directory <span aria-hidden="true">↘</span></a>
-  </header>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="Wickbreaker home"><span class="brand-icon">✳</span> WICKBREAKER</a>
+      <div class="data-status"><span class="status-dot" id="status-dot"></span><span id="connection">CONNECTING</span><span class="status-divider">/</span><span>HYPERLIQUID</span></div>
+    </header>
 
-  <main id="top" class="page-wrap">
-    <section class="hero" aria-labelledby="page-title">
-      <div class="hero-copy">
-        <p class="eyebrow"><span class="eyebrow-dot"></span> YOUR CRYPTO STARTING POINT</p>
-        <h1 id="page-title">The crypto web,<br><span>all in one place.</span></h1>
-        <p class="intro">A hand-picked directory of the sites people use to follow markets, research projects, trade, and explore on-chain.</p>
-        <form class="search" role="search" onsubmit="return false">
-          <span class="search-icon" aria-hidden="true">⌕</span>
-          <label class="visually-hidden" for="site-search">Search crypto sites</label>
-          <input id="site-search" type="search" placeholder="Search sites, categories, or keywords…" autocomplete="off">
-          <kbd>/</kbd>
-        </form>
-        <p class="search-hint"><span id="site-count">0</span> useful sites <span class="hint-separator">·</span> Free to browse <span class="hint-separator">·</span> No account needed</p>
-      </div>
-      <aside class="hero-note" aria-label="About this directory">
-        <span class="note-icon" aria-hidden="true">✳</span>
-        <p class="note-title">A calmer way to explore crypto.</p>
-        <p class="note-copy">Skip the endless tabs. Find market data, trusted references, and useful tools by category.</p>
-        <a href="#directory">Explore the collection <span aria-hidden="true">→</span></a>
-      </aside>
+    <section class="intro" id="top">
+      <div><p class="eyebrow">MARKET LEVELS. ARCADE REFLEXES.</p><h1>Liquidation <span>Run</span></h1></div>
+      <p class="intro-copy">Read the levels. Ride the squeeze.<br><b>Take the other side’s liquidations. Don’t become one.</b></p>
     </section>
 
-    <section id="directory" class="directory" aria-labelledby="directory-title">
-      <div class="section-heading">
-        <div><p class="eyebrow">THE COLLECTION</p><h2 id="directory-title">Browse crypto sites</h2></div>
-        <button id="favorites-toggle" class="favorites-toggle" type="button" aria-pressed="false"><span aria-hidden="true">♡</span> Favorites <span id="favorite-count" class="favorite-count">0</span></button>
+    <section class="game-card" aria-label="Liquidation Run game">
+      <div class="game-toolbar">
+        <div class="asset-picker" role="group" aria-label="Select market">
+          <button class="asset active" data-asset="BTC" aria-pressed="true">BTC</button>
+          <button class="asset" data-asset="ETH" aria-pressed="false">ETH</button>
+          <button class="asset" data-asset="SOL" aria-pressed="false">SOL</button>
+        </div>
+        <div class="price-block"><span id="market-price">—</span><span id="price-change" class="price-change">LIVE MARK</span></div>
+        <div class="level-legend"><span><i class="legend daily"></i>DAILY</span><span><i class="legend weekend"></i>WEEKEND</span></div>
       </div>
-      <nav id="category-list" class="category-list" aria-label="Filter by category"></nav>
-      <div id="results-summary" class="results-summary" aria-live="polite"></div>
-      <div id="site-grid" class="site-grid"></div>
-      <div id="empty-state" class="empty-state" hidden>
-        <span aria-hidden="true">⌕</span>
-        <h3>No sites found</h3>
-        <p>Try a different search or category.</p>
-        <button id="reset-filters" type="button">Clear filters</button>
+
+      <div class="arena-wrap">
+        <canvas id="arena" aria-label="Game arena showing key price levels and incoming liquidation waves"></canvas>
+        <div class="arena-overlay" id="start-overlay">
+          <div class="start-panel"><span class="start-symbol">↗</span><p class="eyebrow">45 SECOND SURVIVAL</p><h2>Pick your bias.<br>Survive the wick.</h2><p>Bulls collect <b class="good-text">SHORT LIQS</b> and dodge long liquidations. Bears do the opposite.</p><button id="start-button" class="primary-button">CHOOSE YOUR SIDE <span>→</span></button></div>
+        </div>
+        <div class="game-hud"><span id="round-label">READY</span><span><b id="score">0000</b><small> SCORE</small></span><span><b id="timer">45</b><small> SEC</small></span><span><b id="lives">♥ ♥ ♥</b></span></div>
+      </div>
+
+      <div class="controls-row">
+        <div class="bias-picker" role="group" aria-label="Choose market bias"><button class="bias bull" data-bias="bull" aria-pressed="false">↗ &nbsp;BULL</button><button class="bias bear" data-bias="bear" aria-pressed="false">↘ &nbsp;BEAR</button></div>
+        <p class="control-hint"><span class="keycap">↑</span><span class="keycap">↓</span> MOVE &nbsp;·&nbsp; TOUCH / DRAG ON MOBILE</p>
+        <div class="touch-controls"><button data-move="up" aria-label="Move up">▲</button><button data-move="down" aria-label="Move down">▼</button></div>
       </div>
     </section>
-    <footer class="footer"><span>CryptoShelf <span class="brand-dot">·</span> An independent directory</span><span>External sites open in a new tab. Do your own research.</span></footer>
+
+    <section class="levels-panel" aria-labelledby="levels-title">
+      <div class="section-title"><div><p class="eyebrow">YOUR MAP, NOT A SIGNAL</p><h2 id="levels-title">Key levels</h2></div><span class="updated" id="updated">Waiting for market data</span></div>
+      <div class="level-grid">
+        <article class="level-card"><span class="level-tag"><i class="legend daily"></i>DAILY HIGH</span><b id="daily-high">—</b><small>UTC session</small></article>
+        <article class="level-card"><span class="level-tag"><i class="legend daily"></i>DAILY OPEN</span><b id="daily-open">—</b><small>UTC session</small></article>
+        <article class="level-card"><span class="level-tag"><i class="legend daily"></i>DAILY LOW</span><b id="daily-low">—</b><small>UTC session</small></article>
+        <article class="level-card weekend-card"><span class="level-tag"><i class="legend weekend"></i>WEEKEND HIGH</span><b id="weekend-high">—</b><small>Most recent Sat–Sun</small></article>
+        <article class="level-card weekend-card"><span class="level-tag"><i class="legend weekend"></i>WEEKEND OPEN</span><b id="weekend-open">—</b><small>Most recent Saturday</small></article>
+        <article class="level-card weekend-card"><span class="level-tag"><i class="legend weekend"></i>WEEKEND LOW</span><b id="weekend-low">—</b><small>Most recent Sat–Sun</small></article>
+      </div>
+      <p class="data-note" id="data-note">Connecting to public Hyperliquid market data…</p>
+    </section>
+    <footer><span>WICKBREAKER <i>✳</i> A market-data arcade game</span><span>Practice only. No trades, wallets, or financial advice.</span></footer>
   </main>
 </body>
 </html>

@@ -1,14 +1,18 @@
-# CryptoShelf
+# Wickbreaker — Liquidation Run
 
-A mobile-friendly directory of useful crypto websites, arranged by category and searchable from one page. It replaces the previous market screener with a curated collection of market data, exchanges, news and research, DeFi and on-chain tools, wallets, and learning resources.
+A mobile-friendly arcade game for Telegram Mini Apps and GitHub Pages. Choose a bull or bear bias, collect the other side's liquidation tokens, and dodge liquidation waves while daily and weekend levels frame the arena.
 
-## Features
+## Run it
 
-- Search by site name, category, description, or keywords.
-- Filter the directory by category and save favorites locally in your browser.
-- Responsive, accessible layout with no build step or external runtime dependencies.
-- External services open in a new tab; this site does not connect wallets or handle funds.
+Open `index.html` in a modern browser or publish the repository with GitHub Pages. No build step, wallet connection, or account is required. The game reads public market prices and daily candles from Hyperliquid; WebSocket or candle availability depends on your network and the service. It can still be played if market data is unavailable.
 
-## Preview
+## Data and gameplay
 
-Open `index.html` in a modern browser, or publish the repository with GitHub Pages. Site descriptions and links are provided for convenience and are not endorsements. Availability and services may change; verify a site's URL and do your own research before using it. Nothing here is financial advice.
+- BTC, ETH, and SOL live mark prices use Hyperliquid's public `allMids` WebSocket subscription.
+- Daily high/open/low and the most recent UTC Saturday–Sunday high/open/low are derived from Hyperliquid daily candles. Levels refresh every five minutes.
+- The in-game liquidation waves and score tokens are **arcade simulations**, not a feed of actual Hyperliquid liquidation events. Daily and weekend levels are visual context only, not trading signals.
+- No orders are placed and the app never connects to a wallet. This is a practice game, not financial advice.
+
+## Controls
+
+Select Bull or Bear, then start a run. Move with ↑/↓ or W/S, touch-drag in the arena, or use the on-screen arrows. Bulls collect short-liquidation tokens and avoid long-liquidation waves; bears do the reverse.
