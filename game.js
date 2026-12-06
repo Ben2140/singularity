@@ -1,37 +1,369 @@
 'use strict';
-const INFO='https://api.hyperliquid.xyz/info',WS='wss://api.hyperliquid.xyz/ws';
-const $=s=>document.querySelector(s),canvas=$('#arena'),ctx=canvas.getContext('2d');
-const state={asset:'BTC',price:0,levels:{},socket:null,spotSocket:null,address:'',bias:'',previousSize:null,playerY:.5,width:0,height:0,score:0,changes:[],spotItems:[],spotTrades:[],spotMarket:null,mouthUntil:0,raf:0,retry:0,lastFrame:0,positionsBusy:false,lastPositionChange:0,fallbackSeconds:0,seen:new Set(),seenOrder:[]};
-const money=n=>Number.isFinite(n)?'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:n>=1000?2:4}):'—';
-const fmt=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:4});
-async function post(payload){const r=await fetch(INFO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()}
-function price(p){if(Number.isFinite(p)&&p>0){state.price=p;$('#market-price').textContent=money(p);draw()}}
-function setStatus(text,live=false){$('#connection').textContent=text;$('#status-dot').classList.toggle('live',live)}
-function setLevelValues(){for(const[id,key]of[['daily-high','dh'],['daily-open','dO'],['daily-low','dl'],['weekend-high','wh'],['weekend-open','wO'],['weekend-low','wl']])$('#'+id).textContent=Number.isFinite(state.levels[key])?money(state.levels[key]):'—'}
-function buildLevels(candles){const now=Date.now(),today=Math.floor(now/86400000)*86400000,daily=candles.find(c=>c.t===today)||candles.at(-1),weekendCandles=candles.filter(c=>[0,6].includes(new Date(c.t).getUTCDay()));let wk=null;if(weekendCandles.length){const latest=weekendCandles.at(-1),saturday=latest.t-(new Date(latest.t).getUTCDay()===0?86400000:0),group=weekendCandles.filter(c=>c.t>=saturday&&c.t<saturday+172800000);if(group.length)wk={high:Math.max(...group.map(c=>c.h)),low:Math.min(...group.map(c=>c.l)),open:group.find(c=>new Date(c.t).getUTCDay()===6)?.o||group[0].o}}state.levels={dh:daily?.h,dO:daily?.o,dl:daily?.l,wh:wk?.high,wO:wk?.open,wl:wk?.low};setLevelValues();draw()}
-async function loadCandles(){try{const end=Date.now(),data=await post({type:'candleSnapshot',req:{coin:state.asset,interval:'1d',startTime:end-35*86400000,endTime:end}});if(!Array.isArray(data)||!data.length)throw Error('No candles returned');buildLevels(data.map(c=>({t:+c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c})));$('#updated').textContent='UPDATED '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});$('#data-note').textContent='Daily and weekend levels use Hyperliquid perpetual daily candles in UTC. Numeric prices are shown on the chart and below.'}catch(e){$('#updated').textContent='LEVEL DATA UNAVAILABLE';$('#data-note').textContent=`Could not load numeric price levels: ${e.message}`}}
-async function loadContext(){try{const[meta,contexts]=await post({type:'metaAndAssetCtxs'}),i=meta.universe.findIndex(a=>a.name===state.asset),oi=Number(contexts[i]?.openInterest);$('#open-interest').textContent=Number.isFinite(oi)?fmt(oi):'Unavailable'}catch{$('#open-interest').textContent='Unavailable'}}
-function currentPosition(rows){return rows.map(row=>row.position||row).find(p=>p.coin===state.asset)}
-function displayPosition(position){for(const side of ['long','short']){$(`#${side}-size`).textContent=`0 ${state.asset}`;$(`#${side}-entry`).textContent='No open position'}if(!position){$('#game-status').textContent='NO OPEN '+state.asset+' POSITION';return 0}const size=Number(position.szi||0),entry=Number(position.entryPx||0);if(size>0){$('#long-size').textContent=`${fmt(size)} ${state.asset}`;$('#long-entry').textContent=`Entry ${entry?money(entry):'—'}`}else if(size<0){$('#short-size').textContent=`${fmt(Math.abs(size))} ${state.asset}`;$('#short-entry').textContent=`Entry ${entry?money(entry):'—'}`}$('#game-status').textContent=`${size>0?'LONG':'SHORT'} POSITION`;return size}
-async function loadPositions(){if(!state.address||state.positionsBusy)return;state.positionsBusy=true;try{$('#position-updated').textContent='UPDATING…';const data=await post({type:'clearinghouseState',user:state.address});const rows=Array.isArray(data?.assetPositions)?data.assetPositions:[],position=currentPosition(rows),size=displayPosition(position);$('#position-updated').textContent='UPDATED '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});if(state.previousSize!==null&&size!==state.previousSize){const delta=size-state.previousSize;state.lastPositionChange=Date.now();state.changes.push({x:state.width+25,y:55+Math.random()*Math.max(80,state.height-110),side:delta>0?'LONG':'SHORT',amount:Math.abs(delta)});state.changes=state.changes.slice(-20);state.score++;$('#score').textContent=String(state.score).padStart(4,'0')}state.previousSize=size;const hasPosition=Boolean(position&&size!==0);state.fallbackSeconds=hasPosition?0:Math.min(30,Math.floor((Date.now()-(state.lastPositionChange||Date.now()))/1000));updateFallbackUI();$('#arena-message').textContent=hasPosition?`${state.asset} PERPETUAL · ${size>0?'LONG':'SHORT'} ${fmt(Math.abs(size))}`:'No open watched perp position. Spot-whale mode keeps the arena active.';draw()}catch(e){$('#position-updated').textContent='POSITION DATA UNAVAILABLE';$('#position-note').textContent=`Could not load public perp positions (${e.message}). Check the address and retry.`;$('#game-status').textContent='POSITION DATA ERROR';updateFallbackUI()}finally{state.positionsBusy=false}}
-function watchAddress(address){const normalized=address.trim();if(!/^0x[a-fA-F0-9]{40}$/.test(normalized)){$('#position-note').textContent='Enter a valid 42-character 0x public address. This is read-only and never requests wallet access.';return}state.address=normalized;state.previousSize=null;state.lastPositionChange=Date.now();state.score=0;state.changes=[];$('#score').textContent='0000';$('#position-note').textContent='Showing this account’s public perpetual positions only. Spot balances are excluded from position cards.';loadPositions()}
-function tierForAge(seconds){return seconds<10?10000000:seconds<20?1000000:100000}
-function updateFallbackUI(){const age=state.fallbackSeconds||0,floor=tierForAge(age),label=floor>=1000000?`$${floor/1000000}M+`:'$100K+';$('#spot-threshold').textContent=label;$('#spot-market-label').textContent=state.spotMarket?.name||'Finding spot market…';$('#spot-mode').textContent=age<10?'PERP POSITION WATCH':`SPOT WHALE FALLBACK · ${label}`;$('#spot-mode').classList.toggle('fallback-active',age>=10);$('#spot-last').textContent=state.spotTrades.length?`${state.spotTrades.length} qualifying spot prints cached`:'Waiting for qualifying spot prints'}
-function dedupeKey(t){return String(t.tid??t.matchId??t.hash??`${t.coin}:${t.side}:${t.px}:${t.sz}:${t.time??t.ts??''}`)}
-function spotFloor(){return tierForAge(state.fallbackSeconds||0)}
-function acceptSpotTrades(data){if(!Array.isArray(data))return;let activity=false;for(const trade of data){if(!trade||!state.spotMarket||trade.coin!==state.spotMarket.name)continue;const px=Number(trade.px),sz=Number(trade.sz),notional=px*sz;if(!(px>0&&sz>0)||notional<100000)continue;const id=dedupeKey(trade);if(state.seen.has(id))continue;state.seen.add(id);state.seenOrder.push(id);if(state.seenOrder.length>2000)state.seen.delete(state.seenOrder.shift());const item={x:state.width+30,y:55+Math.random()*Math.max(80,state.height-110),notional,price:px,size:sz,side:trade.side==='B'?'BUY':'SELL',coin:state.spotMarket.name};state.spotItems.push(item);state.spotTrades.unshift({notional,price:px,size:sz,side:item.side,coin:item.coin,time:Date.now()});activity=true}if(activity){state.spotItems=state.spotItems.slice(-70);state.spotTrades=state.spotTrades.slice(0,12);renderSpotFeed();updateFallbackUI();draw()}}
-function renderSpotFeed(){const feed=$('#spot-feed');feed.innerHTML=state.spotTrades.map(t=>`<span class="spot-print ${t.side.toLowerCase()}">${money(t.notional)} · ${t.coin} · ${t.side}</span>`).join('')||'<span>Large real spot trades appear here when the watched perp is quiet.</span>'}
-async function discoverSpotMarket(){try{const meta=await post({type:'spotMetaAndAssetCtxs'}),spotMeta=Array.isArray(meta)?meta[0]:meta;if(!spotMeta?.tokens||!spotMeta?.universe)throw Error('Spot market metadata unavailable');const aliases={BTC:['BTC','UBTC'],ETH:['ETH','UETH'],SOL:['SOL','USOL']}[state.asset]||[state.asset];const byIndex=new Map(spotMeta.tokens.map(t=>[Number(t.index),String(t.name||t.symbol||'').toUpperCase()]));const matches=spotMeta.universe.map(m=>({name:m.name,tokens:m.tokens||[]})).filter(m=>{const symbols=m.tokens.map(t=>byIndex.get(Number(t))||'');return symbols.some(s=>aliases.includes(s))&&symbols.some(s=>['USDC','USDT'].includes(s))});if(!matches.length)throw Error(`No ${state.asset} stablecoin spot market found`);state.spotMarket=matches.find(m=>m.name.includes('USDC'))||matches[0];$('#spot-market-label').textContent=state.spotMarket.name;connectSpot();updateFallbackUI()}catch(e){state.spotMarket=null;$('#spot-market-label').textContent='SPOT MARKET UNAVAILABLE';$('#spot-last').textContent=e.message;console.warn('Spot-market discovery failed',e)}}
-function connectSpot(){if(!state.spotMarket)return;if(state.spotSocket){state.spotSocket.onclose=null;state.spotSocket.close()}try{const ws=new WebSocket(WS);state.spotSocket=ws;ws.onopen=()=>ws.send(JSON.stringify({method:'subscribe',subscription:{type:'trades',coin:state.spotMarket.name}}));ws.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.channel==='trades')acceptSpotTrades(m.data)}catch(error){console.warn('Spot trade message parse error',error)}};ws.onerror=()=>{$('#spot-last').textContent='Spot stream reconnecting…'};ws.onclose=()=>{setTimeout(()=>{if(state.spotSocket===ws)connectSpot()},5000)}}catch(e){$('#spot-last').textContent='Spot stream unavailable'}}
-async function pollSpotTrades(){if(!state.spotMarket)return;try{const data=await post({type:'recentTrades',coin:state.spotMarket.name});acceptSpotTrades(data)}catch(error){console.warn('Spot recent-trades poll unavailable',error)}}
-function drawCharacter(x,y,now){const bull=state.bias==='bull',open=now<state.mouthUntil||Math.sin(now/95)>0.88;ctx.save();ctx.translate(x,y);ctx.lineJoin='round';ctx.lineCap='round';ctx.fillStyle=bull?'#91b94b':'#b8a27e';ctx.strokeStyle=bull?'#d4e49a':'#e0cba6';ctx.lineWidth=2;if(bull){ctx.beginPath();ctx.ellipse(-5,5,23,11,-.06,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(-20,4);ctx.quadraticCurveTo(-31,-7,-34,-2);ctx.quadraticCurveTo(-28,3,-23,10);ctx.stroke();ctx.beginPath();ctx.ellipse(6,-6,14,13,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(11,-15);ctx.quadraticCurveTo(13,-27,22,-29);ctx.quadraticCurveTo(21,-19,17,-12);ctx.moveTo(-1,-17);ctx.quadraticCurveTo(-9,-27,-17,-25);ctx.quadraticCurveTo(-12,-16,-7,-11);ctx.stroke();ctx.beginPath();ctx.moveTo(13,-10);ctx.quadraticCurveTo(24,-9,30,-3);ctx.quadraticCurveTo(31,1,25,4);ctx.lineTo(16,3);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#111915';ctx.beginPath();ctx.arc(8,-10,2,0,Math.PI*2);ctx.fill();if(open){ctx.fillStyle='#301c19';ctx.beginPath();ctx.moveTo(17,1);ctx.quadraticCurveTo(25,4,30,0);ctx.quadraticCurveTo(26,9,18,6);ctx.closePath();ctx.fill()}}else{ctx.beginPath();ctx.ellipse(-4,6,23,12,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.moveTo(-22,5);ctx.quadraticCurveTo(-31,-2,-34,3);ctx.quadraticCurveTo(-28,12,-21,12);ctx.stroke();ctx.beginPath();ctx.ellipse(7,-6,15,14,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.arc(-2,-18,6,Math.PI,Math.PI*2);ctx.arc(13,-18,6,Math.PI,Math.PI*2);ctx.fill();ctx.stroke();ctx.beginPath();ctx.ellipse(19,1,11,8,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#151613';ctx.beginPath();ctx.arc(12,-10,2,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.ellipse(27,-1,3,2,0,0,Math.PI*2);ctx.fill();if(open){ctx.fillStyle='#301c19';ctx.beginPath();ctx.ellipse(24,5,7,5,0,0,Math.PI*2);ctx.fill()}}ctx.restore()}
-function draw(){const w=state.width,h=state.height;if(!w||!h)return;ctx.clearRect(0,0,w,h);ctx.fillStyle='#091310';ctx.fillRect(0,0,w,h);const compact=w<500,labelWidth=compact?62:82,pad={l:18,r:labelWidth,t:48,b:22},cw=Math.max(40,w-pad.l-pad.r),ch=h-pad.t-pad.b,vals=[state.price,...Object.values(state.levels).filter(Number.isFinite)].filter(v=>v>0);let lo=vals.length?Math.min(...vals):0,hi=vals.length?Math.max(...vals):100;if(hi===lo){lo*=.99;hi*=1.01}const margin=(hi-lo)*.15||1;lo-=margin;hi+=margin;const y=p=>pad.t+(hi-p)/(hi-lo)*ch;ctx.strokeStyle='#a6f36b0d';for(let i=0;i<6;i++){const yy=pad.t+i*ch/5;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke()}
- const levels=[['dh','Daily High',state.levels.dh,'#63e6be'],['dO','Daily Open',state.levels.dO,'#63e6be'],['dl','Daily Low',state.levels.dl,'#63e6be'],['wh','Weekend High',state.levels.wh,'#f4c96b'],['wO','Weekend Open',state.levels.wO,'#f4c96b'],['wl','Weekend Low',state.levels.wl,'#f4c96b']].filter(v=>Number.isFinite(v[2])&&v[2]>0&&v[2]>=lo&&v[2]<=hi).map(([key,label,value,color])=>({key,label,value,color,y:y(value)})).sort((a,b)=>a.y-b.y);const groups=[];for(const level of levels){let g=groups.at(-1);if(!g||Math.abs(level.y-g.center)>11){g={center:level.y,levels:[]};groups.push(g)}g.levels.push(level);g.center=g.levels.reduce((sum,l)=>sum+l.y,0)/g.levels.length}for(const g of groups){ctx.strokeStyle=g.levels.length>1?'#fff':'#ffffff77';ctx.lineWidth=Math.min(6,1.5+g.levels.length*1.35);ctx.setLineDash(g.levels.some(l=>l.key[0]==='w')?[5,4]:[]);ctx.beginPath();ctx.moveTo(pad.l,g.center);ctx.lineTo(w-pad.r,g.center);ctx.stroke();ctx.setLineDash([]);g.levels.forEach((l,i)=>{const label=`${l.label} @ ${money(l.value)}`,font=compact?7:8;ctx.font=`500 ${font}px "DM Mono", monospace`;const width=ctx.measureText(label).width+8,row=i-(g.levels.length-1)/2,yy=Math.max(pad.t+font+3,Math.min(h-pad.b-3,g.center+row*13)),x=i%2===0?pad.l+5:Math.max(pad.l+5,w-pad.r-width-5);ctx.fillStyle='#07100fee';ctx.fillRect(x-2,yy-font,width,font+4);ctx.fillStyle=l.color;ctx.fillText(label,x+2,yy)})}if(state.price){const yy=y(state.price);ctx.setLineDash([3,5]);ctx.strokeStyle='#eff6ee88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#eef5ef';ctx.font='10px "DM Mono", monospace';ctx.fillText(`MARK ${money(state.price)}`,pad.l+3,Math.max(pad.t+12,yy-6))}const px=pad.l+Math.min(cw*.16,72),py=pad.t+state.playerY*ch;drawCharacter(px,py,performance.now());for(const item of [...state.changes,...state.spotItems]){ctx.save();const spot=Boolean(item.notional),color=spot?(item.notional>=10000000?'#f4c96b':item.notional>=1000000?'#d7a8ff':'#8bd7ff'):(item.side==='LONG'?'#63e6be':'#ff858a');ctx.fillStyle=color;ctx.shadowColor=color;ctx.shadowBlur=9;ctx.beginPath();ctx.arc(item.x,item.y,spot?7:8,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.font=`${compact?7:8}px "DM Mono", monospace`;ctx.fillText(spot?`SPOT ${money(item.notional)}+`:`${item.side} POSITION CHANGE · ${fmt(item.amount)} ${state.asset}`,item.x+10,item.y+3);ctx.restore()}if(!state.changes.length&&!state.spotItems.length){ctx.fillStyle='#87968e';ctx.font=`${compact?8:10}px "DM Mono", monospace`;ctx.fillText(state.address?'Watching perp position · spot-whale fallback activates when quiet':'Enter a public account address to watch perp positions',pad.l+8,h-pad.b-12)}}
-function animate(now){const dt=state.lastFrame?Math.min((now-state.lastFrame)/1000,.05):0;state.lastFrame=now;const px=18+Math.min(Math.max(40,state.width-100)*.16,72),py=48+state.playerY*Math.max(1,state.height-70);for(const item of [...state.changes,...state.spotItems]){item.x-=190*dt;if(item.x<=px+24&&item.x>=px-25&&Math.abs(item.y-py)<36){state.mouthUntil=now+300;item.caught=true}else if(item.x<px-45)item.missed=true}state.changes=state.changes.filter(i=>!i.missed&&!i.caught&&i.x>-200);state.spotItems=state.spotItems.filter(i=>!i.missed&&!i.caught&&i.x>-200);draw();state.raf=requestAnimationFrame(animate)}
-function chooseBias(b){state.bias=b;document.querySelectorAll('.bias').forEach(button=>{const selected=button.dataset.bias===b;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected))});$('#round-label').textContent=b==='bull'?'BULL · WATCHING LONG/SHORT PERPS':'BEAR · WATCHING LONG/SHORT PERPS';draw()}
-function move(dir){state.playerY=Math.max(.08,Math.min(.92,state.playerY+dir*.08));draw()}
-document.querySelectorAll('.asset').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('.asset').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button))});state.asset=button.dataset.asset;state.previousSize=null;state.changes=[];state.spotItems=[];state.spotTrades=[];state.seen.clear();state.seenOrder=[];state.score=0;$('#score').textContent='0000';$('#long-coin').textContent=state.asset;$('#short-coin').textContent=state.asset;$('#oi-coin').textContent=state.asset;renderSpotFeed();loadCandles();loadContext();loadPositions();discoverSpotMarket();if(state.socket?.readyState===WebSocket.OPEN){state.socket.close()}connect()}));
-$('#watch-form').addEventListener('submit',e=>{e.preventDefault();watchAddress($('#address-input').value)});document.querySelectorAll('.bias').forEach(button=>button.addEventListener('click',()=>chooseBias(button.dataset.bias)));document.addEventListener('keydown',e=>{if(['ArrowUp','w','W'].includes(e.key)){e.preventDefault();move(-1)}if(['ArrowDown','s','S'].includes(e.key)){e.preventDefault();move(1)}});document.querySelectorAll('[data-move]').forEach(button=>button.addEventListener('pointerdown',e=>{e.preventDefault();move(button.dataset.move==='up'?-1:1)}));let dragging=false;canvas.addEventListener('pointerdown',e=>{dragging=true;canvas.setPointerCapture(e.pointerId);setFromPointer(e)});canvas.addEventListener('pointermove',e=>{if(dragging)setFromPointer(e)});canvas.addEventListener('pointerup',()=>dragging=false);canvas.addEventListener('pointercancel',()=>dragging=false);function setFromPointer(e){const r=canvas.getBoundingClientRect();state.playerY=Math.max(.08,Math.min(.92,(e.clientY-r.top-48)/(r.height-70)));draw()}
-function connect(){if(state.socket){state.socket.onclose=null;state.socket.close()}try{const ws=new WebSocket(WS);state.socket=ws;ws.onopen=()=>{state.retry=0;setStatus('LIVE',true);ws.send(JSON.stringify({method:'subscribe',subscription:{type:'allMids'}}))};ws.onmessage=e=>{try{const m=JSON.parse(e.data);if(m.channel==='allMids'&&m.data?.mids?.[state.asset])price(Number(m.data.mids[state.asset]))}catch{}};ws.onerror=()=>setStatus('RECONNECTING');ws.onclose=()=>{setStatus('RECONNECTING');const delay=Math.min(30000,1000*2**state.retry++);setTimeout(()=>{if(state.socket===ws)connect()},delay)}}catch{setStatus('OFFLINE')}}
-$('#watch-form').addEventListener('submit',e=>{e.preventDefault();watchAddress($('#address-input').value)});
-new ResizeObserver(resize).observe(canvas);function resize(){const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);state.width=r.width;state.height=r.height;draw()}resize();connect();loadCandles();loadContext();discoverSpotMarket();setInterval(loadCandles,300000);setInterval(loadContext,15000);setInterval(()=>{if(state.address)loadPositions();else{state.fallbackSeconds=Math.min(30,state.fallbackSeconds+5);updateFallbackUI()}},5000);setInterval(pollSpotTrades,3000);setInterval(updateFallbackUI,1000);animate();
+
+const INFO = 'https://api.hyperliquid.xyz/info';
+const WS_URL = 'wss://api.hyperliquid.xyz/ws';
+const $ = (selector) => document.querySelector(selector);
+const state = {
+  asset: 'BTC', address: '', mark: 0, levels: {}, oi: 0,
+  perpSocket: null, spotSocket: null, spotMarket: null,
+  previousPosition: null, lastPositionActivity: Date.now(), positionTimer: null,
+  spotTrades: [], seenSpotIds: new Set(), seenQueue: [], spotRetry: 0, perpRetry: 0,
+  perpBusy: false, marketGeneration: 0
+};
+
+const usd = (n) => Number.isFinite(n) ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n >= 1000 ? 2 : 4 })}` : '—';
+const number = (n, digits = 4) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: digits });
+
+async function info(payload) {
+  const response = await fetch(INFO, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error(`Hyperliquid HTTP ${response.status}`);
+  return response.json();
+}
+
+function setConnection(id, text, isLive) {
+  const label = $(id === 'status-dot' ? '#connection' : '#spot-status');
+  const dot = $(`#${id}`);
+  if (label) label.textContent = text;
+  if (dot) dot.classList.toggle('live', Boolean(isLive));
+}
+
+function renderMark(value) {
+  const mark = Number(value);
+  if (!Number.isFinite(mark) || mark <= 0) return;
+  state.mark = mark;
+  $('#market-price').textContent = usd(mark);
+}
+
+function setLevels(candles) {
+  const today = Math.floor(Date.now() / 86400000) * 86400000;
+  const daily = candles.find((candle) => candle.time === today) || candles.at(-1);
+  const weekendCandles = candles.filter((candle) => [0, 6].includes(new Date(candle.time).getUTCDay()));
+  let weekend;
+  if (weekendCandles.length) {
+    const latest = weekendCandles.at(-1);
+    const saturday = latest.time - (new Date(latest.time).getUTCDay() === 0 ? 86400000 : 0);
+    const pair = weekendCandles.filter((candle) => candle.time >= saturday && candle.time < saturday + 172800000);
+    if (pair.length) weekend = {
+      high: Math.max(...pair.map((candle) => candle.high)),
+      low: Math.min(...pair.map((candle) => candle.low)),
+      open: pair.find((candle) => new Date(candle.time).getUTCDay() === 6)?.open ?? pair[0].open
+    };
+  }
+  state.levels = {
+    dailyHigh: daily?.high, dailyOpen: daily?.open, dailyLow: daily?.low,
+    weekendHigh: weekend?.high, weekendOpen: weekend?.open, weekendLow: weekend?.low
+  };
+  for (const [id, key] of [
+    ['daily-high', 'dailyHigh'], ['daily-open', 'dailyOpen'], ['daily-low', 'dailyLow'],
+    ['weekend-high', 'weekendHigh'], ['weekend-open', 'weekendOpen'], ['weekend-low', 'weekendLow']
+  ]) $( `#${id}` ).textContent = Number.isFinite(state.levels[key]) ? `${key.includes('High') ? 'Daily High' : ''}`.trim() : '—';
+  // Render explicit, numeric labels in the cards (e.g. Daily High @ $47,300).
+  const labels = {
+    'daily-high': 'Daily High', 'daily-open': 'Daily Open', 'daily-low': 'Daily Low',
+    'weekend-high': 'Weekend High', 'weekend-open': 'Weekend Open', 'weekend-low': 'Weekend Low'
+  };
+  for (const [id, key] of Object.entries({
+    'daily-high': 'dailyHigh', 'daily-open': 'dailyOpen', 'daily-low': 'dailyLow',
+    'weekend-high': 'weekendHigh', 'weekend-open': 'weekendOpen', 'weekend-low': 'weekendLow'
+  })) $(`#${id}`).textContent = Number.isFinite(state.levels[key]) ? `${labels[id]} @ ${usd(state.levels[key])}` : `${labels[id]} @ —`;
+  $('#levels-updated').textContent = `UPDATED ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  $('#levels-note').textContent = 'Numeric prices are in USD. Daily and weekend levels are calculated from UTC perpetual candles.';
+}
+
+async function loadLevels(generation = state.marketGeneration) {
+  try {
+    const end = Date.now();
+    const rows = await info({ type: 'candleSnapshot', req: { coin: state.asset, interval: '1d', startTime: end - 35 * 86400000, endTime: end } });
+    if (generation !== state.marketGeneration) return;
+    if (!Array.isArray(rows) || !rows.length) throw new Error('No daily candles returned');
+    setLevels(rows.map((candle) => ({ time: Number(candle.t), open: Number(candle.o), high: Number(candle.h), low: Number(candle.l) }));
+  } catch (error) {
+    if (generation !== state.marketGeneration) return;
+    $('#levels-updated').textContent = 'LEVELS UNAVAILABLE';
+    $('#levels-note').textContent = `Unable to load numeric key levels: ${error.message}`;
+  }
+}
+
+async function loadMarketContext(generation = state.marketGeneration) {
+  try {
+    const [meta, contexts] = await info({ type: 'metaAndAssetCtxs' });
+    if (generation !== state.marketGeneration) return;
+    const index = meta.universe.findIndex((asset) => asset.name === state.asset);
+    if (index < 0) throw new Error('Perpetual market not found');
+    const oi = Number(contexts[index]?.openInterest);
+    $('#open-interest').textContent = Number.isFinite(oi) ? `${number(oi, 2)} ${state.asset}` : 'Unavailable';
+    if (contexts[index]?.markPx) renderMark(contexts[index].markPx);
+    $('#market-status').textContent = 'PERPETUAL MARKET DATA LIVE';
+  } catch (error) {
+    if (generation === state.marketGeneration) $('#market-status').textContent = `MARKET DATA UNAVAILABLE · ${error.message}`;
+  }
+}
+
+function resetPositionCards() {
+  $('#long-size').textContent = '0';
+  $('#long-entry').textContent = 'No open long';
+  $('#short-size').textContent = '0';
+  $('#short-entry').textContent = 'No open short';
+}
+
+async function loadPerpPosition(generation = state.marketGeneration) {
+  if (!state.address || state.perpBusy) return;
+  state.perpBusy = true;
+  try {
+    const snapshot = await info({ type: 'clearinghouseState', user: state.address });
+    if (generation !== state.marketGeneration) return;
+    const entries = Array.isArray(snapshot.assetPositions) ? snapshot.assetPositions : [];
+    const row = entries.map((entry) => entry.position || entry).find((position) => position.coin === state.asset);
+    const size = Number(row?.szi || 0);
+    resetPositionCards();
+    if (size > 0) {
+      $('#long-size').textContent = `${number(size)} ${state.asset}`;
+      $('#long-entry').textContent = `Entry price ${row.entryPx ? usd(Number(row.entryPx)) : '—'}`;
+      $('#position-state').textContent = 'LONG';
+    } else if (size < 0) {
+      $('#short-size').textContent = `${number(Math.abs(size))} ${state.asset}`;
+      $('#short-entry').textContent = `Entry price ${row.entryPx ? usd(Number(row.entryPx)) : '—'}`;
+      $('#position-state').textContent = 'SHORT';
+    } else {
+      $('#position-state').textContent = 'NO OPEN PERP';
+    }
+    $('#position-detail').textContent = row && size !== 0 ? `${state.asset} perpetual · read-only snapshot` : `No open ${state.asset} perpetual position on this account.`;
+    $('#position-updated').textContent = `UPDATED ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+    if (state.previousPosition !== null && size !== state.previousPosition) {
+      state.lastPositionActivity = Date.now();
+      $('#position-note').textContent = `Position size changed by ${number(size - state.previousPosition)} ${state.asset} since the last snapshot. This is not necessarily a liquidation.`;
+      $('#position-state').classList.add('changed');
+      setTimeout(() => $('#position-state')?.classList.remove('changed'), 900);
+    }
+    state.previousPosition = size;
+    updateSpotMode();
+  } catch (error) {
+    if (generation !== state.marketGeneration) return;
+    $('#position-updated').textContent = 'POSITION DATA UNAVAILABLE';
+    $('#position-state').textContent = 'CHECK ADDRESS';
+    $('#position-detail').textContent = error.message;
+    $('#position-note').textContent = 'Could not load this address’s public perpetual state. Check the address and retry.';
+    updateSpotMode();
+  } finally {
+    state.perpBusy = false;
+  }
+}
+
+function watchAddress(value) {
+  const address = value.trim();
+  if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+    $('#position-note').textContent = 'Enter a valid 42-character 0x public address. This is read-only; no wallet access is requested.';
+    return;
+  }
+  state.address = address;
+  state.previousPosition = null;
+  state.lastPositionActivity = Date.now();
+  resetPositionCards();
+  $('#position-state').textContent = 'LOADING';
+  $('#position-detail').textContent = 'Fetching public perpetual account state…';
+  $('#position-note').textContent = 'Loading perpetual positions only. Spot balances are never requested.';
+  loadPerpPosition();
+  clearInterval(state.positionTimer);
+  state.positionTimer = setInterval(loadPerpPosition, 5000);
+  connectUserEvents();
+}
+
+function findSpotPair(meta, asset) {
+  const tokens = new Map((meta.tokens || []).map((token) => [Number(token.index), String(token.name || '').toUpperCase()]));
+  const baseNames = { BTC: ['BTC', 'UBTC', 'WBTC'], ETH: ['ETH', 'UETH', 'WETH'], SOL: ['SOL', 'USOL'] }[asset] || [asset];
+  const pairs = (meta.universe || []).map((market) => {
+    const names = (market.tokens || []).map((index) => tokens.get(Number(index)) || '');
+    return { name: market.name, names };
+  }).filter((market) => market.names.some((name) => baseNames.includes(name)) && market.names.some((name) => ['USDC', 'USDT'].includes(name)));
+  return pairs.find((pair) => pair.name.includes('USDC')) || pairs[0] || null;
+}
+
+function spotTier() {
+  const quietSeconds = Math.max(0, (Date.now() - state.lastPositionActivity) / 1000);
+  return quietSeconds < 10 ? 10000000 : quietSeconds < 20 ? 1000000 : 100000;
+}
+
+function updateSpotMode() {
+  const threshold = spotTier();
+  $('#spot-threshold').textContent = threshold >= 1000000 ? `$${threshold / 1000000}M+` : '$100K+';
+  const mode = state.address ? 'WATCHED PERP QUIET' : 'NO ACCOUNT · SPOT FALLBACK';
+  $('#spot-mode').textContent = mode;
+  $('#spot-mode').classList.toggle('active', threshold <= 100000);
+  $('#fallback-copy').textContent = `Live ${state.asset} Spot executions only. Minimum notional steps down after quiet time: $10M+ → $1M+ → $100K+. Current qualifying floor: ${usd(threshold)}.`;
+  const floor = threshold;
+  state.spotTrades = state.spotTrades.filter((trade) => trade.notional >= floor);
+  renderSpotTrades();
+}
+
+function tradeKey(trade) {
+  return String(trade.tid ?? trade.matchId ?? trade.hash ?? `${trade.coin}:${trade.side}:${trade.px}:${trade.sz}:${trade.time ?? trade.ts ?? ''}`);
+}
+
+function receiveSpotTrades(rows, marketName) {
+  if (!Array.isArray(rows) || !state.spotMarket || marketName !== state.spotMarket.name) return;
+  const floor = spotTier();
+  for (const trade of rows) {
+    if (trade.coin !== marketName || !['B', 'A'].includes(trade.side)) continue;
+    const px = Number(trade.px), size = Number(trade.sz), notional = px * size;
+    if (!(px > 0 && size > 0) || notional < floor) continue;
+    const key = tradeKey(trade);
+    if (state.seenSpotIds.has(key)) continue;
+    state.seenSpotIds.add(key);
+    state.seenQueue.push(key);
+    if (state.seenQueue.length > 2000) state.seenSpotIds.delete(state.seenQueue.shift());
+    state.spotTrades.unshift({ notional, price: px, size, side: trade.side === 'B' ? 'BUY' : 'SELL', coin: marketName, time: Number(trade.time ?? trade.ts) || Date.now() });
+  }
+  state.spotTrades = state.spotTrades.slice(0, 30);
+  renderSpotTrades();
+}
+
+function renderSpotTrades() {
+  const feed = $('#spot-feed');
+  const floor = spotTier();
+  const visible = state.spotTrades.filter((trade) => trade.notional >= floor).slice(0, 12);
+  if (!visible.length) {
+    feed.innerHTML = `<div class="empty-feed"><span class="pulse"></span><span>Listening for ${usd(floor)}+ ${state.asset} Spot prints · ${state.spotMarket ? 'stream connected' : 'finding a Spot pair'}</span></div>`;
+    return;
+  }
+  feed.innerHTML = visible.map((trade) => `<article class="spot-trade ${trade.notional >= 10000000 ? 'tier-10m' : trade.notional >= 1000000 ? 'tier-1m' : 'tier-100k'}"><span class="trade-side ${trade.side.toLowerCase()}">${trade.side}</span><strong>${usd(trade.notional)}</strong><span>${number(trade.size, 5)} ${state.asset}</span><small>${usd(trade.price)} · ${new Date(trade.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</small></article>`).join('');
+}
+
+function closeSpotSocket() {
+  if (!state.spotSocket) return;
+  state.spotSocket.onclose = null;
+  state.spotSocket.close();
+  state.spotSocket = null;
+}
+
+function connectSpot() {
+  closeSpotSocket();
+  if (!state.spotMarket) return;
+  const generation = state.marketGeneration;
+  try {
+    const socket = new WebSocket(WS_URL);
+    state.spotSocket = socket;
+    $('#spot-status').textContent = 'CONNECTING';
+    socket.onopen = () => {
+      if (generation !== state.marketGeneration) return socket.close();
+      socket.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'trades', coin: state.spotMarket.name } }));
+      $('#spot-status').textContent = 'SUBSCRIBED';
+      $('#spot-dot').classList.add('live');
+      state.spotRetry = 0;
+      renderSpotTrades();
+    };
+    socket.onmessage = (event) => {
+      try {
+        const message = JSON.parse(event.data);
+        if (message.channel === 'trades') receiveSpotTrades(message.data, message.data?.[0]?.coin || state.spotMarket?.name);
+        if (message.channel === 'subscriptionResponse' && message.data?.subscription?.type === 'trades') $('#spot-status').textContent = 'SUBSCRIBED';
+      } catch (error) { console.warn('Could not parse Spot trade message', error); }
+    };
+    socket.onerror = () => { $('#spot-status').textContent = 'RETRYING'; $('#spot-dot').classList.remove('live'); };
+    socket.onclose = () => {
+      $('#spot-status').textContent = 'RECONNECTING';
+      $('#spot-dot').classList.remove('live');
+      const delay = Math.min(30000, 1500 * (2 ** state.spotRetry++));
+      setTimeout(() => { if (generation === state.marketGeneration && state.spotSocket === socket) connectSpot(); }, delay);
+    };
+  } catch (error) {
+    $('#spot-status').textContent = 'UNAVAILABLE';
+    console.warn('Spot WebSocket connection failed', error);
+  }
+}
+
+async function discoverSpotMarket(generation = state.marketGeneration) {
+  try {
+    const result = await info({ type: 'spotMetaAndAssetCtxs' });
+    if (generation !== state.marketGeneration) return;
+    const meta = Array.isArray(result) ? result[0] : result;
+    const pair = findSpotPair(meta, state.asset);
+    if (!pair) throw new Error(`No stablecoin-quoted ${state.asset} Spot pair in Hyperliquid metadata`);
+    state.spotMarket = pair;
+    $('#spot-market-label').textContent = pair.name;
+    $('#spot-status').textContent = 'PAIR FOUND';
+    connectSpot();
+    updateSpotMode();
+  } catch (error) {
+    if (generation !== state.marketGeneration) return;
+    state.spotMarket = null;
+    $('#spot-market-label').textContent = 'PAIR UNAVAILABLE';
+    $('#spot-status').textContent = 'NO SPOT PAIR';
+    $('#spot-dot').classList.remove('live');
+    $('#spot-feed').innerHTML = `<div class="empty-feed"><span>${error.message}. No simulated trades are shown.</span></div>`;
+  }
+}
+
+function connectPerp() {
+  if (state.perpSocket) { state.perpSocket.onclose = null; state.perpSocket.close(); }
+  const generation = state.marketGeneration;
+  try {
+    const socket = new WebSocket(WS_URL);
+    state.perpSocket = socket;
+    socket.onopen = () => {
+      if (generation !== state.marketGeneration) return socket.close();
+      socket.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'allMids' } }));
+      setConnection('status-dot', 'LIVE', true);
+      state.perpRetry = 0;
+    };
+    socket.onmessage = (event) => {
+      try {
+        const message = JSON.parse(event.data);
+        const liveMark = message.channel === 'allMids' && message.data?.mids?.[state.asset];
+        if (liveMark) renderMark(Number(liveMark));
+      } catch { /* Ignore malformed stream messages. */ }
+    };
+    socket.onerror = () => setConnection('status-dot', 'RECONNECTING', false);
+    socket.onclose = () => {
+      setConnection('status-dot', 'RECONNECTING', false);
+      const delay = Math.min(30000, 1000 * (2 ** state.perpRetry++));
+      setTimeout(() => { if (generation === state.marketGeneration && state.perpSocket === socket) connectPerp(); }, delay);
+    };
+  } catch { setConnection('status-dot', 'OFFLINE', false); }
+}
+
+function connectUserEvents() {
+  // User-scoped only. This never implies a market-wide liquidation feed.
+  if (!state.address || !state.perpSocket || state.perpSocket.readyState !== WebSocket.OPEN) return;
+  state.perpSocket.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'userEvents', user: state.address } }));
+}
+
+function changeAsset(asset) {
+  state.asset = asset;
+  state.marketGeneration++;
+  state.previousPosition = null;
+  state.spotTrades = [];
+  state.spotMarket = null;
+  state.seenSpotIds.clear(); state.seenQueue = [];
+  state.lastPositionActivity = Date.now();
+  for (const button of document.querySelectorAll('.asset')) {
+    const active = button.dataset.asset === asset;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  for (const id of ['long-coin', 'short-coin']) $(`#${id}`).textContent = asset;
+  $('#open-interest').textContent = '—';
+  $('#market-price').textContent = '—';
+  $('#position-state').textContent = state.address ? 'UPDATING' : 'ADDRESS REQUIRED';
+  resetPositionCards(); renderSpotTrades(); updateSpotMode();
+  connectPerp();
+  loadLevels(); loadMarketContext(); discoverSpotMarket();
+  if (state.address) loadPerpPosition();
+}
+
+document.querySelectorAll('.asset').forEach((button) => button.addEventListener('click', () => changeAsset(button.dataset.asset)));
+$('#watch-form').addEventListener('submit', (event) => { event.preventDefault(); watchAddress($('#address-input').value); });
+
+setInterval(() => {
+  if (state.address) loadPerpPosition();
+  updateSpotMode();
+}, 5000);
+setInterval(() => { loadLevels(); loadMarketContext(); }, 300000);
+
+connectPerp();
+loadLevels();
+loadMarketContext();
+discoverSpotMarket();
+updateSpotMode();
