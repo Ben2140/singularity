@@ -50,6 +50,17 @@
       </div>
     </section>
 
+    <section class="flow-panel" aria-labelledby="flow-title">
+      <div class="section-title flow-heading"><div><p class="eyebrow">LIVE HYPERLIQUID TAPE</p><h2 id="flow-title">Position flow</h2></div><span class="updated" id="flow-updated">Waiting for trades</span></div>
+      <div class="flow-stats">
+        <article class="flow-stat"><span>OPEN INTEREST <i class="flow-live"></i></span><b id="open-interest">—</b><small id="oi-unit">contracts</small></article>
+        <article class="flow-stat buy-stat"><span>BUY-INITIATED <small>60 SEC</small></span><b id="buy-flow">$0</b><small id="buy-count">0 trades</small></article>
+        <article class="flow-stat sell-stat"><span>SELL-INITIATED <small>60 SEC</small></span><b id="sell-flow">$0</b><small id="sell-count">0 trades</small></article>
+        <div class="flow-feed" id="flow-feed" aria-live="polite"><span class="feed-empty">Live trade prints will appear here.</span></div>
+      </div>
+      <p class="data-note">Real-time trades show aggressive buy/sell flow—not whether a trader opened or closed a position. Hyperliquid’s public feed does not provide an aggregate global long/short position tape. Open interest is total outstanding contracts; buy/sell flow is a directional activity proxy, not a position count.</p>
+    </section>
+
     <section class="levels-panel" aria-labelledby="levels-title">
       <div class="section-title"><div><p class="eyebrow">YOUR MAP, NOT A SIGNAL</p><h2 id="levels-title">Key levels</h2></div><span class="updated" id="updated">Waiting for market data</span></div>
       <div class="level-grid">
