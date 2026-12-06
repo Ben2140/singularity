@@ -1,16 +1,17 @@
-# Wickbreaker — Live Market Run
+# Wickbreaker — Perp Position Run
 
-A mobile-friendly Hyperliquid market arcade for Telegram Mini Apps and GitHub Pages.
+A mobile-friendly Hyperliquid perpetual-market arcade for Telegram Mini Apps and GitHub Pages.
 
-## What the game can show
+## Perpetual positions
 
-- BTC, ETH, and SOL live prices and public trade executions using Hyperliquid WebSocket subscriptions, with a REST `recentTrades` poll as a fallback.
-- Executions animate as arcade pellets and can be caught by the bull or bear. The character body is animal-shaped; only the mouth uses the Pac-Man-style chomping animation.
-- Daily high/open/low and the most recent UTC weekend high/open/low come from public daily candles. When levels converge, their lines are grouped and emphasized and their labels are distributed across the chart instead of stacked.
-- Open interest is refreshed from public market context data.
+- This app filters to Hyperliquid **perpetual** contracts (BTC, ETH, SOL); it does not read spot balances or spot markets.
+- To see actual long/short positions, enter a public Hyperliquid account address. The app reads that address's public `clearinghouseState` and refreshes the selected perp position every five seconds. No wallet connection, signature, or transaction is involved.
+- An account can hold a long or short in a given market; the UI displays side, size, and entry price. Position-size changes between polling snapshots create arcade indicators, but they are not labeled liquidations.
+- Hyperliquid does not expose a global all-account positions or liquidations feed. This page cannot show market-wide long/short positions without an external indexed data provider; it does not fabricate that data.
+- Open interest is market-wide outstanding perp contracts, not a directional long/short split.
 
-## Positions and liquidations
+## Key levels and controls
 
-Hyperliquid's public API does **not** expose one global all-users position feed or liquidation tape. Trades are real public executions but do not disclose whether a position was opened, increased, reduced, or closed, and they are not proof of liquidation. Individual user state is address-specific. This app therefore does not fabricate global positions/liquidations; it clearly displays public trade flow as a proxy for arcade activity.
+Daily high/open/low and the most recent UTC weekend high/open/low come from Hyperliquid perpetual daily candles. Each chart label includes its numeric price; nearly coincident levels get a thicker shared line and labels offset left/right. Move with ↑/↓ or W/S, touch-drag the arena, or use the on-screen arrows.
 
-Open `index.html` in a modern browser or deploy with GitHub Pages. No build step, wallet connection, or account is required. No orders are placed; this is not financial advice.
+Open `index.html` in a modern browser or deploy with GitHub Pages. No build step is required. No orders are placed; this is not financial advice.
