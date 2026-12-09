@@ -5,10 +5,6 @@ function classifyFill(fill) {
   const dir = fill.dir, pnl = Number(fill.closedPnl);
   const notional = Number(fill.px) * Number(fill.sz);
   if (!(notional > 0)) return null;
-  if (fill.liquidation) {
-    const side = /short/i.test(dir) ? 'SHORT' : 'LONG';
-    return { kind: 'LIQUIDATION', label: `LIQUIDATED ${side}`, side, notional, points: 10 };
-  }
   if (/^open (long|short)$/i.test(dir)) {
     const side = /long/i.test(dir) ? 'LONG' : 'SHORT';
     return { kind: 'OPEN', label: `OPEN ${side}`, side, notional, points: 2 };
@@ -38,22 +34,14 @@ function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 10
 
   function add(trade) {
     if (!trade || !(trade.notional >= minNotional)) return;
-    if (trade.liquidation) {
-      const side = trade.side === 'B' ? 'SHORT' : 'LONG';
-      large++;
-      matched++;
-      onEvent({
-        kind: 'LIQUIDATION', label: `LIQUIDATED ${side}`, side, notional: trade.notional,
-        points: 10, price: trade.price, time: trade.time, user: trade.liquidation.liquidatedUser
-      });
-      return;
-    }
     if (!Array.isArray(trade.users)) { noWallet++; return; }
-    const user = trade.side === 'B' ? trade.users[0] : trade.users[1];
+    const takerIndex = trade.side === 'B' ? 0 : trade.side === 'A' ? 1 : -1;
+    if (takerIndex < 0) return;
+    const user = trade.users[takerIndex], maker = trade.users[1 - takerIndex];
     if (typeof user !== 'string' || !/^0x[0-9a-f]{40}$/i.test(user)) return;
     if (queue.some((q) => q.tid === trade.tid)) return;
     large++;
-    queue.push({ ...trade, user: user.toLowerCase() });
+    queue.push({ ...trade, user: user.toLowerCase(), maker: typeof maker === 'string' && /^0x[0-9a-f]{40}$/i.test(maker) ? maker.toLowerCase() : null });
     queue.sort((a, b) => b.notional - a.notional);
     queue.length = Math.min(queue.length, 20);
   }
@@ -69,13 +57,39 @@ function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 10
       if (!Array.isArray(fills)) throw new Error('Invalid fills response');
       failure = '';
       checked++;
-      const fill = fills.find((f) => String(f.tid) === String(item.tid)) ||
-        fills.find((f) => f.hash === item.hash && f.coin === item.coin && Number(f.px) === item.price);
-      const event = classifyFill(fill);
+      const fill = fills.find((f) => item.tid != null && f.coin === item.coin && String(f.tid) === String(item.tid));
+      let event = null;
+      const liquidatedUser = fill?.liquidation?.liquidatedUser;
+      if (typeof liquidatedUser === 'string' && [item.user, item.maker].includes(liquidatedUser.toLowerCase()) && ['A', 'B'].includes(fill.side)) {
+        const isLiquidated = liquidatedUser.toLowerCase() === item.user;
+        const side = (fill.side === 'A') === isLiquidated ? 'LONG' : 'SHORT';
+        const notional = Number(fill.px) * Number(fill.sz);
+        if (Number.isFinite(notional) && notional > 0) {
+          event = { kind: 'LIQUIDATION', label: `LIQUIDATED ${side}`, side, notional, points: 10 };
+        }
+      } else if (!fill?.liquidation && !item.liquidationOnly) {
+        event = classifyFill(fill);
+      }
       if (!fill) {
-        if (!item.retried) queue.push({ ...item, retried: true, notional: 0 }); else notFound++;
-      } else if (!event) other++;
-      if (event) { matched++; onEvent({ ...event, price: item.price, time: item.time, user: item.user }); }
+        if (!item.retried) queue.push({ ...item, retried: true, notional: 0 });
+        else {
+          notFound++;
+          if (!item.liquidationOnly && item.maker && item.maker !== item.user) {
+            queue.push({ ...item, user: item.maker, maker: item.user, liquidationOnly: true, retried: false });
+          }
+        }
+      } else {
+        if (!event && !item.liquidationOnly) other++;
+        if (event) {
+          matched++;
+          onEvent({ ...event, coin: item.coin, price: Number(fill.px), time: Number(fill.time) || item.time, user: event.kind === 'LIQUIDATION' ? liquidatedUser.toLowerCase() : item.user });
+        }
+        if (event?.kind !== 'LIQUIDATION' && !item.liquidationOnly && item.maker && item.maker !== item.user) {
+          queue.push({ ...item, user: item.maker, maker: item.user, liquidationOnly: true, retried: false });
+          queue.sort((a, b) => b.notional - a.notional);
+          queue.length = Math.min(queue.length, 20);
+        }
+      }
     } catch (error) {
       if (current === generation) { failure = `Classification unavailable: ${error.message}`; nextRequest = now() + 30000; }
     } finally {

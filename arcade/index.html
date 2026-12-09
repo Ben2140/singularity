@@ -8,10 +8,10 @@
   <title>Wickbreaker — Bull / Bear Run</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
   <script src="risk.js?v=1" defer></script>
-  <script src="events.js?v=2" defer></script>
-  <script src="game.js?v=11" defer></script>
+  <script src="events.js?v=3" defer></script>
+  <script src="game.js?v=12" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -23,17 +23,19 @@
       <div class="controls-row"><div class="bias-picker"><button class="bias bull" data-bias="bull" aria-pressed="false">🐂 &nbsp;BULL</button><button class="bias bear" data-bias="bear" aria-pressed="false">🐻 &nbsp;BEAR</button></div><p><kbd>↑</kbd><kbd>↓</kbd> MOVE · AUTO AFTER 10S IDLE</p><div class="touch-controls"><button data-move="up" aria-label="Move up">▲</button><button data-move="down" aria-label="Move down">▼</button></div></div>
     </section>
     <section class="risk-panel" aria-labelledby="risk-title">
-      <div class="section-title"><div><p class="eyebrow">PARTIAL ACCOUNT SAMPLE · NOT A LIQUIDATION FEED</p><h2 id="risk-title">Estimated liquidation risk</h2></div></div>
-      <p id="risk-status" role="status">Waiting for sampled trade accounts and a mark price.</p>
-      <p class="data-note">We sample addresses from recent public perpetual trades and check one account every 5 seconds. Amber pellets indicate an estimated liquidation price within 2% of the latest mark; they are worth 5 points. This is not market-wide coverage or a confirmed liquidation. Account snapshots and marks can be stale, and estimated prices can change.</p>
+      <div class="section-title"><div><p class="eyebrow">CONFIRMED FILLS · PARTIAL SAMPLE</p><h2 id="risk-title">Liquidations</h2></div></div>
+      <p id="liquidation-status" role="status">Watching for large perp executions to classify.</p>
+      <div id="liquidation-feed" class="liquidation-feed" aria-live="polite"><span class="empty">Waiting for confirmed liquidations in the selected market.</span></div>
+      <p class="data-note">Individual fills of $50K+ in the selected market, confirmed by Hyperliquid's account-fill liquidation flag. This is a rate-limited sample, not the complete Hyperdash feed; split fills and backstop liquidations may be missed. Compare with <a href="https://t.me/hyperdashflows" target="_blank" rel="noopener noreferrer">Hyperdash Flows ↗</a>.</p>
     </section>
     <section class="risk-panel" aria-labelledby="event-title">
       <div class="section-title"><div><p class="eyebrow">SAMPLED LARGE EXECUTIONS · NOT MARKET-WIDE</p><h2 id="event-title">Position events</h2></div></div>
       <p id="event-status" role="status">Watching for large perp executions to classify.</p>
       <div id="event-feed" class="event-feed" aria-live="polite"><span class="empty">Liquidations, opens, take-profits and cut-losses appear here once classified.</span></div>
-      <p class="data-note">Double-tap a pellet (or click an event) to open that wallet's positions on Hyperdash (third-party site). Executions of $10k+ are looked up in the taker's own fills to read Hyperliquid's direction label (Open/Close) and realized PnL; a liquidation flag appears there too. Only sampled executions are covered, so many events are missed. Plain buy/sell prints no longer spawn pellets.</p>
+      <p class="data-note">Double-tap a pellet (or click an event) to open that wallet's positions on Hyperdash (third-party site). Executions of $10k+ are sampled using account fills; only some executions are checked. Plain buy/sell prints no longer spawn pellets. Amber pellets indicate sampled positions within 2% of an estimated liquidation price, not confirmed liquidations.</p>
+      <p id="risk-status" class="data-note" role="status">Waiting for sampled trade accounts and a mark price.</p>
     </section>
-    <section class="flow-panel"><div class="section-title"><div><p class="eyebrow">LIVE HYPERLIQUID TAPE</p><h2>Trade flow</h2></div><span class="updated" id="flow-updated">Waiting for trades</span></div><div class="flow-grid"><article class="flow-stat"><span>OPEN INTEREST</span><b id="open-interest">—</b><small id="oi-unit">contracts</small></article><article class="flow-stat buy"><span>BUY-INITIATED · 60 SECONDS</span><b id="buy-flow">$0</b><small id="buy-count">0 trades</small></article><article class="flow-stat sell"><span>SELL-INITIATED · 60 SECONDS</span><b id="sell-flow">$0</b><small id="sell-count">0 trades</small></article><div id="flow-feed" class="flow-feed" aria-live="polite"><span>Live trade prints will appear here.</span></div></div><p class="data-note">Important: Hyperliquid's public API does not provide an all-users position feed or global liquidation tape. This game uses real public executions (trade prints) as gameplay pellets, not actual positions or liquidations. An individual account's positions/events require that account's address; we do not request or track wallet addresses.</p></section>
+    <section class="flow-panel"><div class="section-title"><div><p class="eyebrow">LIVE HYPERLIQUID TAPE</p><h2>Trade flow</h2></div><span class="updated" id="flow-updated">Waiting for trades</span></div><div class="flow-grid"><article class="flow-stat"><span>OPEN INTEREST</span><b id="open-interest">—</b><small id="oi-unit">contracts</small></article><article class="flow-stat buy"><span>BUY-INITIATED · 60 SECONDS</span><b id="buy-flow">$0</b><small id="buy-count">0 trades</small></article><article class="flow-stat sell"><span>SELL-INITIATED · 60 SECONDS</span><b id="sell-flow">$0</b><small id="sell-count">0 trades</small></article><div id="flow-feed" class="flow-feed" aria-live="polite"><span>Live trade prints will appear here.</span></div></div><p class="data-note">The public trade tape is not a complete liquidation feed. Account addresses from sampled trades are used for read-only position and fill lookups.</p></section>
     <section class="levels-panel"><div class="section-title"><div><p class="eyebrow">PRICE REFERENCE · UTC</p><h2>Key levels</h2></div><span id="updated" class="updated">Waiting for candles</span></div><div class="level-grid"><article><span>DAILY HIGH</span><b id="daily-high">—</b></article><article><span>DAILY OPEN</span><b id="daily-open">—</b></article><article><span>DAILY LOW</span><b id="daily-low">—</b></article><article><span>PREV DAY HIGH</span><b id="previous-high">—</b></article><article class="weekend-card"><span>MONDAY HIGH</span><b id="monday-high">—</b></article><article class="weekend-card"><span>WEEKLY OPEN</span><b id="weekly-open">—</b></article><article class="weekend-card"><span>WEEKEND HIGH</span><b id="weekend-high">—</b></article><article class="weekend-card"><span>WEEKEND OPEN</span><b id="weekend-open">—</b></article><article class="weekend-card"><span>WEEKEND LOW</span><b id="weekend-low">—</b></article></div><p class="data-note" id="data-note">Connecting to public Hyperliquid market data…</p></section>
     <footer><span>WICKBREAKER <i>✳</i> LIVE MARKET ARCADE</span><span>No orders, wallets, or financial advice.</span></footer>
   </main>
