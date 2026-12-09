@@ -79,7 +79,7 @@ async function loadLevels(generation = state.marketGeneration) {
     const rows = await info({ type: 'candleSnapshot', req: { coin: state.asset, interval: '1d', startTime: end - 35 * 86400000, endTime: end } });
     if (generation !== state.marketGeneration) return;
     if (!Array.isArray(rows) || !rows.length) throw new Error('No daily candles returned');
-    setLevels(rows.map((candle) => ({ time: Number(candle.t), open: Number(candle.o), high: Number(candle.h), low: Number(candle.l) }));
+    setLevels(rows.map((candle) => ({ time: Number(candle.t), open: Number(candle.o), high: Number(candle.h), low: Number(candle.l) })));
   } catch (error) {
     if (generation !== state.marketGeneration) return;
     $('#levels-updated').textContent = 'LEVELS UNAVAILABLE';
