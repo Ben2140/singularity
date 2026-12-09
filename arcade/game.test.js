@@ -142,7 +142,11 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.equal(imminent.children.length, 2);
   vm.runInContext('draw = () => {}; state.width = 800; state.height = 470; resetRun(); flap(); state.lastFrame = 1000; animate(1050)', context);
   assert.ok(vm.runInContext('state.playerY', context) < .5, 'flapping rises against gravity');
-  assert.ok(vm.runInContext('state.fx.length', context) > 10, 'a flap emits a ring and sparks');
+  assert.equal(vm.runInContext('state.fx.length', context), 0, 'keyboard flaps do not spray sparks at the character');
+  vm.runInContext('flap({ x: 100, y: 120 })', context);
+  assert.ok(vm.runInContext('state.fx.length', context) > 10, 'a touch emits a ring and sparks at the touch point');
+  assert.ok(vm.runInContext('state.fx.every(f => f.x === 100 && f.y === 120)', context));
+  assert.ok(vm.runInContext('new Set(state.fx.map(f => Math.round(f.hue))).size > 8', context), 'sparks span a gradient of hues');
   vm.runInContext('state.fx.forEach(f => f.born -= 5000); drawFx()', context);
   assert.equal(vm.runInContext('state.fx.length', context), 0, 'effects expire');
   vm.runInContext('state.velocity = 0; const yBeforeFall = state.playerY; animate(1100)', context);
