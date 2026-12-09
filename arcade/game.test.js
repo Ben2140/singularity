@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 test('live trades drive the selected character without replaying or duplicating prints', async () => {
-  const elements = new Map(), sockets = [], intervals = [], documentHandlers = {};
+  const elements = new Map(), sockets = [], intervals = [], documentHandlers = {}, paints = [], gradients = [];
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       textContent: '', innerHTML: '', dataset: {}, handlers: {},
@@ -16,7 +16,15 @@ test('live trades drive the selected character without replaying or duplicating 
     return elements.get(selector);
   }
   const canvas = element('#arena');
-  canvas.getContext = () => ({ setTransform() {} });
+  const ctx = new Proxy({
+    createLinearGradient() {
+      const stops = [];
+      gradients.push(stops);
+      return { addColorStop(offset, color) { stops.push({ offset, color }); } };
+    },
+    fill() { paints.push(this.fillStyle); }
+  }, { get(target, key) { return key in target ? target[key] : () => {}; } });
+  canvas.getContext = () => ctx;
   canvas.getBoundingClientRect = () => ({ width: 0, height: 0 });
   const btc = element('btc'), eth = element('eth'), bull = element('bull');
   btc.dataset.asset = 'BTC'; eth.dataset.asset = 'ETH'; bull.dataset.bias = 'bull';
@@ -58,6 +66,20 @@ test('live trades drive the selected character without replaying or duplicating 
   vm.runInContext(fs.readFileSync(require.resolve('./risk.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./game.js'), 'utf8'), context);
+  for (const bias of ['bull', 'bear']) {
+    paints.length = 0; gradients.length = 0;
+    vm.runInContext(`state.bias = '${bias}'; state.run = 'playing'; drawCharacter(0, 0)`, context);
+    const color = gradients[0][1].color;
+    const red = parseInt(color.slice(1, 3), 16), green = parseInt(color.slice(3, 5), 16);
+    assert.equal(bias === 'bull' ? green > red : red > green, true, `${bias} has the requested color`);
+    const blueFill = color => typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)
+      && parseInt(color.slice(5, 7), 16) > parseInt(color.slice(1, 3), 16) + 60;
+    assert.equal(paints.some(blueFill), false, `${bias} does not cry while playing`);
+    paints.length = 0;
+    vm.runInContext("state.run = 'over'; drawCharacter(0, 0)", context);
+    assert.equal(paints.some(blueFill), true, `${bias} cries after losing`);
+  }
+  vm.runInContext("state.bias = ''; state.run = 'ready'", context);
   assert.equal(vm.runInContext('compactPrice(50889.251716)', context), '$50.89K');
   assert.equal(vm.runInContext('compactPrice(3500)', context), '$3,500');
   await new Promise(setImmediate);
