@@ -11,8 +11,8 @@
   <link rel="stylesheet" href="styles.css?v=13">
   <script src="risk.js?v=3" defer></script>
   <script src="events.js?v=5" defer></script>
-  <script src="liquidation-feeds.js?v=1" defer></script>
-  <script src="game.js?v=22" defer></script>
+  <script src="liquidation-feeds.js?v=2" defer></script>
+  <script src="game.js?v=23" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -29,7 +29,7 @@
       <p id="exchange-liquidation-status" class="data-note" role="status">Connecting to public Binance, Bybit, OKX and Bitget liquidation feeds…</p>
       <p id="risk-status" class="data-note" role="status">Waiting for sampled trade accounts and a mark price.</p>
       <div id="liquidation-feed" class="liquidation-feed" aria-live="polite"><span class="empty">Waiting for confirmed liquidations in the selected market.</span></div>
-      <p class="data-note">Hyperliquid confirmed fills are sampled at $50K+. Binance, Bybit, OKX and Bitget events come from public exchange liquidation feeds; they show no trader wallet or position and may be aggregated or sampled by the exchange. Imminent Hyperliquid alerts use account snapshots up to 30 seconds old and a live mark or mid; they are estimates within 2% of liquidation price and within 0.5% of a key level, not confirmed liquidations. Key-level proximity is not a prediction of price direction. The HyperLiquid link is a referral link. Compare Hyperliquid alerts with <a href="https://t.me/hyperdashflows" target="_blank" rel="noopener noreferrer">Hyperdash Flows ↗</a>.</p>
+      <p class="data-note">Hyperliquid confirmed fills are sampled at $50K+. Binance, Bybit, OKX and Bitget events come from public exchange liquidation feeds; they show no trader wallet or position and may be aggregated or sampled by the exchange. OKX amounts use contract values from OKX and the reported bankruptcy price; if contract metadata is unavailable, the count is shown in contracts instead. Imminent Hyperliquid alerts use account snapshots up to 30 seconds old and a live mark or mid; they are estimates within 2% of liquidation price and within 0.5% of a key level, not confirmed liquidations. Key-level proximity is not a prediction of price direction. The HyperLiquid link is a referral link. Compare Hyperliquid alerts with <a href="https://t.me/hyperdashflows" target="_blank" rel="noopener noreferrer">Hyperdash Flows ↗</a>.</p>
     </section>
     <section class="risk-panel" aria-labelledby="event-title">
       <div class="section-title"><div><p class="eyebrow">SAMPLED LARGE EXECUTIONS · NOT MARKET-WIDE</p><h2 id="event-title">Positions</h2></div></div>

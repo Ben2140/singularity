@@ -36,7 +36,7 @@ function assetFromSymbol(symbol) {
   return Object.keys(ASSETS).find((coin) => normalized === ASSETS[coin].bybit || normalized === `${coin}-USDT-SWAP`) || null;
 }
 
-function parseLiquidationMessage(exchange, message, selectedAsset) {
+function parseLiquidationMessage(exchange, message, selectedAsset, okxContractValue) {
   const payload = typeof message === 'string' ? JSON.parse(message) : message;
   if (!payload || !selectedAsset || !ASSETS[selectedAsset]) return [];
   let events = [];
@@ -64,7 +64,8 @@ function parseLiquidationMessage(exchange, message, selectedAsset) {
         const side = ['long', 'short'].includes(String(detail.posSide).toLowerCase())
           ? String(detail.posSide).toUpperCase()
           : fromOrderSide(detail.side);
-        events.push(event(exchange, coin, side, detail.bkPx, detail.sz, detail.ts));
+        const notional = number(detail.sz) * number(okxContractValue) * number(detail.bkPx);
+        events.push(event(exchange, coin, side, detail.bkPx, detail.sz, detail.ts, notional));
       }
     }
   } else if (exchange === 'Bitget' && String(payload.arg?.topic).toLowerCase() === 'liquidation' && String(payload.arg?.instType).toLowerCase() === 'usdt-futures') {
@@ -85,16 +86,40 @@ function parseLiquidationMessage(exchange, message, selectedAsset) {
   return events.filter(Boolean);
 }
 
-function createExchangeLiquidationFeeds({ onEvent, onStatus, WebSocketCtor = WebSocket, setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout, setIntervalFn = setInterval, clearIntervalFn = clearInterval }) {
+function createExchangeLiquidationFeeds({ onEvent, onStatus, WebSocketCtor = WebSocket, fetchFn = fetch, setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout, setIntervalFn = setInterval, clearIntervalFn = clearInterval }) {
   const sources = ['Bybit', 'Binance', 'OKX', 'Bitget'];
   const entries = new Map();
   const retries = new Map(sources.map((source) => [source, 0]));
   const seen = new Map();
-  let asset = 'BTC', generation = 0, stopped = true;
+  let asset = 'BTC', generation = 0, stopped = true, okxContractValue, metadataTimer;
+  let metadataStatus = 'WAITING';
   const status = Object.fromEntries(sources.map((source) => [source, 'WAITING']));
 
   function report() {
-    onStatus(sources.map((source) => `${source} ${status[source]}`).join(' · '));
+    onStatus(sources.map((source) => `${source} ${status[source]}${source === 'OKX' && metadataStatus !== 'READY' ? ` (contract value ${metadataStatus})` : ''}`).join(' · '));
+  }
+
+  async function loadOkxContractValue(current, coin) {
+    try {
+      const response = await fetchFn(`https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=${ASSETS[coin].okx}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      const instrument = payload.data?.find((item) => item.instId === ASSETS[coin].okx);
+      const value = number(instrument?.ctVal);
+      if (payload.code !== '0' || instrument?.ctType !== 'linear' || instrument?.ctValCcy !== coin || value <= 0) throw new Error('Invalid contract metadata');
+      if (stopped || current !== generation) return;
+      okxContractValue = value;
+      metadataStatus = 'READY';
+      report();
+      metadataTimer = setTimeoutFn(() => loadOkxContractValue(current, coin), 300000);
+    } catch (error) {
+      if (stopped || current !== generation) return;
+      okxContractValue = undefined;
+      metadataStatus = 'UNAVAILABLE; showing contracts';
+      console.warn('OKX contract value unavailable', error);
+      report();
+      metadataTimer = setTimeoutFn(() => loadOkxContractValue(current, coin), 30000);
+    }
   }
 
   function socketConfig(source) {
@@ -178,7 +203,7 @@ function createExchangeLiquidationFeeds({ onEvent, onStatus, WebSocketCtor = Web
           report();
           return;
         }
-        for (const liquidation of parseLiquidationMessage(source, payload, asset)) {
+        for (const liquidation of parseLiquidationMessage(source, payload, asset, okxContractValue)) {
           const key = `${source}:${liquidation.coin}:${liquidation.side}:${liquidation.price}:${liquidation.quantity}:${liquidation.time}`;
           if (seen.has(key)) continue;
           seen.set(key, Date.now());
@@ -217,6 +242,10 @@ function createExchangeLiquidationFeeds({ onEvent, onStatus, WebSocketCtor = Web
     stopped = false;
     generation++;
     const current = generation;
+    if (metadataTimer) clearTimeoutFn(metadataTimer);
+    okxContractValue = undefined;
+    metadataStatus = 'LOADING';
+    loadOkxContractValue(current, asset);
     for (const source of sources) {
       closeSource(source);
       connect(source, current);
@@ -226,6 +255,8 @@ function createExchangeLiquidationFeeds({ onEvent, onStatus, WebSocketCtor = Web
   function stop() {
     stopped = true;
     generation++;
+    if (metadataTimer) clearTimeoutFn(metadataTimer);
+    metadataStatus = 'STOPPED';
     for (const source of sources) {
       closeSource(source);
       status[source] = 'STOPPED';
