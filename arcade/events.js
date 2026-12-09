@@ -59,7 +59,7 @@ function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 25
       const fill = fills.find((f) => String(f.tid) === String(item.tid)) ||
         fills.find((f) => f.hash === item.hash && f.coin === item.coin && Number(f.px) === item.price);
       const event = classifyFill(fill);
-      if (event) { matched++; onEvent({ ...event, price: item.price, time: item.time }); }
+      if (event) { matched++; onEvent({ ...event, price: item.price, time: item.time, user: item.user }); }
     } catch (error) {
       if (current === generation) { failure = `Classification unavailable: ${error.message}`; nextRequest = now() + 30000; }
     } finally {

@@ -82,7 +82,7 @@ function createRiskScanner({ fetchState, onAlert, onStatus, now = Date.now }) {
       const side = size > 0 ? 'LONG' : 'SHORT';
       const distance = side === 'LONG' ? (mark - liquidationPrice) / mark * 100 : (liquidationPrice - mark) / mark * 100;
       if (distance < 0 || distance > 2) return;
-      lastAlert = { side, liquidationPrice, distance, notional: Math.abs(size) * mark, time: now() };
+      lastAlert = { user: address, side, liquidationPrice, distance, notional: Math.abs(size) * mark, time: now() };
       onAlert(lastAlert);
     } catch (error) {
       if (currentGeneration === generation) {
