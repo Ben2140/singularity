@@ -11,3 +11,7 @@ To keep the activity panel useful when there are no recent watched-account posit
 Daily high/open/low and the most recent UTC weekend high/open/low are loaded from Hyperliquid perpetual daily candles. Each level card displays its full name and numeric USD price.
 
 Open `index.html` or deploy with GitHub Pages. No build step, wallet connection, signature, or order is required.
+
+## Bull / Bear arcade
+
+Open `arcade/` from the dashboard to play the trade-catching game. Choose BTC, ETH, or SOL and a Bull or Bear, then use the arrow keys, touch controls, or drag the character to catch public perpetual trade prints. The game subscribes to Hyperliquid's live WebSocket and polls recent trades if the stream is quiet or disconnected; it does not invent liquidations or place orders. The 60-second flow figures cover trades received while the page is open, not the complete market history.
