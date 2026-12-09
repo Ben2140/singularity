@@ -51,6 +51,10 @@ function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 10
     const item = queue.shift(), current = generation;
     busy = true;
     nextRequest = now() + 2000;
+    const publish = (event, fill, user) => {
+      matched++;
+      onEvent({ ...event, coin: item.coin, price: Number(fill.px), time: Number(fill.time) || item.time, user });
+    };
     try {
       const fills = await fetchFills(item.user);
       if (current !== generation) return;
@@ -79,15 +83,27 @@ function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 10
           }
         }
       } else {
-        if (!event && !item.liquidationOnly) other++;
-        if (event) {
-          matched++;
-          onEvent({ ...event, coin: item.coin, price: Number(fill.px), time: Number(fill.time) || item.time, user: event.kind === 'LIQUIDATION' ? liquidatedUser.toLowerCase() : item.user });
-        }
-        if (event?.kind !== 'LIQUIDATION' && !item.liquidationOnly && item.maker && item.maker !== item.user) {
-          queue.push({ ...item, user: item.maker, maker: item.user, liquidationOnly: true, retried: false });
+        if (item.liquidationOnly) {
+          if (event?.kind === 'LIQUIDATION') publish(event, fill, liquidatedUser.toLowerCase());
+          else if (item.pendingEvent) publish(item.pendingEvent.event, item.pendingEvent.fill, item.pendingEvent.user);
+          else other++;
+        } else if (event?.kind === 'LIQUIDATION') {
+          publish(event, fill, liquidatedUser.toLowerCase());
+        } else if (item.maker && item.maker !== item.user) {
+          queue.push({
+            ...item,
+            user: item.maker,
+            maker: item.user,
+            liquidationOnly: true,
+            retried: false,
+            pendingEvent: event ? { event, fill, user: item.user } : null
+          });
           queue.sort((a, b) => b.notional - a.notional);
           queue.length = Math.min(queue.length, 20);
+        } else if (event) {
+          publish(event, fill, item.user);
+        } else {
+          other++;
         }
       }
     } catch (error) {
