@@ -8,10 +8,10 @@
   <title>Wickbreaker — Bull / Bear Run</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <script src="risk.js?v=1" defer></script>
   <script src="events.js?v=1" defer></script>
-  <script src="game.js?v=4" defer></script>
+  <script src="game.js?v=5" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -31,7 +31,7 @@
       <div class="section-title"><div><p class="eyebrow">SAMPLED LARGE EXECUTIONS · NOT MARKET-WIDE</p><h2 id="event-title">Position events</h2></div></div>
       <p id="event-status" role="status">Watching for large perp executions to classify.</p>
       <div id="event-feed" class="event-feed" aria-live="polite"><span class="empty">Liquidations, opens, take-profits and cut-losses appear here once classified.</span></div>
-      <p class="data-note">Executions of $25k+ are looked up in the taker's own fills to read Hyperliquid's direction label (Open/Close) and realized PnL; a liquidation flag appears there too. Only sampled executions are covered, so many events are missed. Plain buy/sell prints no longer spawn pellets.</p>
+      <p class="data-note">Click an event to open that wallet's positions on Hyperdash (third-party site). Executions of $25k+ are looked up in the taker's own fills to read Hyperliquid's direction label (Open/Close) and realized PnL; a liquidation flag appears there too. Only sampled executions are covered, so many events are missed. Plain buy/sell prints no longer spawn pellets.</p>
     </section>
     <section class="flow-panel"><div class="section-title"><div><p class="eyebrow">LIVE HYPERLIQUID TAPE</p><h2>Trade flow</h2></div><span class="updated" id="flow-updated">Waiting for trades</span></div><div class="flow-grid"><article class="flow-stat"><span>OPEN INTEREST</span><b id="open-interest">—</b><small id="oi-unit">contracts</small></article><article class="flow-stat buy"><span>BUY-INITIATED · 60 SECONDS</span><b id="buy-flow">$0</b><small id="buy-count">0 trades</small></article><article class="flow-stat sell"><span>SELL-INITIATED · 60 SECONDS</span><b id="sell-flow">$0</b><small id="sell-count">0 trades</small></article><div id="flow-feed" class="flow-feed" aria-live="polite"><span>Live trade prints will appear here.</span></div></div><p class="data-note">Important: Hyperliquid's public API does not provide an all-users position feed or global liquidation tape. This game uses real public executions (trade prints) as gameplay pellets, not actual positions or liquidations. An individual account's positions/events require that account's address; we do not request or track wallet addresses.</p></section>
     <section class="levels-panel"><div class="section-title"><div><p class="eyebrow">PRICE REFERENCE · UTC</p><h2>Key levels</h2></div><span id="updated" class="updated">Waiting for candles</span></div><div class="level-grid"><article><span>DAILY HIGH</span><b id="daily-high">—</b></article><article><span>DAILY OPEN</span><b id="daily-open">—</b></article><article><span>DAILY LOW</span><b id="daily-low">—</b></article><article class="weekend-card"><span>WEEKEND HIGH</span><b id="weekend-high">—</b></article><article class="weekend-card"><span>WEEKEND OPEN</span><b id="weekend-open">—</b></article><article class="weekend-card"><span>WEEKEND LOW</span><b id="weekend-low">—</b></article></div><p class="data-note" id="data-note">Connecting to public Hyperliquid market data…</p></section>
