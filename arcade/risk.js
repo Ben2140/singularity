@@ -1,6 +1,6 @@
 'use strict';
 
-function createRiskScanner({ fetchState, onAlert, onStatus, now = Date.now }) {
+function createRiskScanner({ fetchState, onAlert, onStatus, shouldAlert = () => true, now = Date.now }) {
   const queue = [];
   const queued = new Set();
   const recentlyChecked = new Map();
@@ -60,7 +60,7 @@ function createRiskScanner({ fetchState, onAlert, onStatus, now = Date.now }) {
     const distance = position.side === 'LONG'
       ? (mark - position.liquidationPrice) / mark * 100
       : (position.liquidationPrice - mark) / mark * 100;
-    if (distance < 0 || distance > 2 || (alerted.has(address) && now() - alerted.get(address) < 60000)) return;
+    if (distance < 0 || distance > 2 || !shouldAlert(position.liquidationPrice) || (alerted.has(address) && now() - alerted.get(address) < 60000)) return;
     alerted.set(address, now());
     if (alerted.size > 200) alerted.delete(alerted.keys().next().value);
     lastAlert = { user: address, side: position.side, liquidationPrice: position.liquidationPrice, distance, notional: position.size * mark, time: now(), snapshotTime: position.time };
@@ -76,7 +76,7 @@ function createRiskScanner({ fetchState, onAlert, onStatus, now = Date.now }) {
       onStatus('Waiting for a fresh Hyperliquid mark price before scanning.');
       return;
     }
-    if (lastAlert && now() - lastAlert.snapshotTime < 30000 && now() - markTime < 30000) {
+    if (lastAlert && shouldAlert(lastAlert.liquidationPrice) && now() - lastAlert.snapshotTime < 30000 && now() - markTime < 30000) {
       const distance = lastAlert.side === 'LONG'
         ? (mark - lastAlert.liquidationPrice) / mark * 100
         : (lastAlert.liquidationPrice - mark) / mark * 100;

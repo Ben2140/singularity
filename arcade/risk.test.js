@@ -108,3 +108,22 @@ test('alerts when a recent snapshot becomes imminent on a price update, but not 
   scanner.setMark(102);
   assert.equal(alerts.length, 1, 'expired snapshots cannot generate alerts');
 });
+
+test('suppressed positions can alert when a key level becomes available', async () => {
+  let time = 100000, nearLevel = false;
+  const alerts = [];
+  const scanner = createRiskScanner({
+    now: () => time, onAlert: alert => alerts.push(alert), onStatus() {},
+    shouldAlert: () => nearLevel,
+    fetchState: async () => position(-1000, '101')
+  });
+  scanner.reset('BTC');
+  scanner.setMark(100);
+  scanner.addUsers([account]);
+  await scanner.tick();
+  assert.equal(alerts.length, 0);
+  nearLevel = true;
+  time += 1000;
+  scanner.setMark(100);
+  assert.equal(alerts.length, 1, 'a filtered alert must not consume the cooldown');
+});
