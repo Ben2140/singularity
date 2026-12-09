@@ -20,4 +20,4 @@ The arcade samples up to 12 addresses from public perpetual trades and requests 
 
 ### Position events (arcade)
 
-Plain BUY/SELL prints no longer spawn pellets. Executions of $25k+ are looked up in the taker's `userFills` (one lookup every 4s) to read the `dir` label and `closedPnl`, producing liquidation (10 pts), take-profit / cut-loss (3) and open/close (2) pellets, alongside amber sampled imminent-risk alerts (5). Coverage is a sample, not market-wide.
+Plain BUY/SELL prints no longer spawn pellets. Executions of $10k+ are looked up in the taker's `userFills` (one lookup every 2s) to read the `dir` label and `closedPnl`, producing liquidation (10 pts), take-profit / cut-loss (3) and open/close (2) pellets, alongside amber sampled imminent-risk alerts (5). Coverage is a sample, not market-wide.
