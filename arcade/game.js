@@ -8,6 +8,7 @@ const qty=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:4});
 async function post(payload){const r=await fetch(INFO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()}
 const riskScanner=createRiskScanner({
  fetchState:user=>post({type:'clearinghouseState',user}),
+ shouldAlert:liquidationPrice=>Boolean(nearbyLevel(liquidationPrice)),
  onStatus:text=>{$('#risk-status').textContent=text},
  onAlert:alert=>{
   addLiquidation({...alert,coin:state.asset,price:alert.liquidationPrice,kind:'RISK'});
@@ -26,13 +27,21 @@ function nearbyLevel(price){
 }
 function addLiquidation(e){
  if(e.kind!=='RISK'&&e.notional<50000)return;
+ const level=nearbyLevel(e.price);
+ if(e.kind==='RISK'&&!level)return;
  const feed=$('#liquidation-feed');if(feed.querySelector('.empty'))feed.innerHTML='';
  const row=document.createElement('div');row.className='liquidation-row '+e.side.toLowerCase()+(e.kind==='RISK'?' imminent':'');
- const amount='$'+(e.notional/1000).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'K';
+ const divisor=e.kind==='RISK'&&e.notional>=1000000?1000000:1000;
+ const amount='$'+(e.notional/divisor).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+(divisor===1000000?'M':'K');
  const executionPrice='$'+e.price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6});
- const level=nearbyLevel(e.price),context=level?` (near current ${level.name} @ ${money(level.value)})`:'';
- const detail=e.kind==='RISK'?`Imminent ${e.side==='LONG'?'Long':'Short'} Liquidation: ${amount} · ${e.distance.toFixed(2)}% away (estimated liq: ${executionPrice}, snapshot ${Math.floor((e.time-e.snapshotTime)/1000)}s old)`:`Liquidated ${e.side==='LONG'?'Long':'Short'}: ${amount} at ${executionPrice}`;
+ const context=level?` (near current ${level.name} @ ${money(level.value)})`:'';
+ const detail=e.kind==='RISK'?`Imminent ${e.side==='LONG'?'Long':'Short'} Liquidation: ${amount} at ${executionPrice}`:`Liquidated ${e.side==='LONG'?'Long':'Short'}: ${amount} at ${executionPrice}`;
  const text=document.createElement('span');text.textContent=`${e.kind==='RISK'?'⚠️ ':''}${e.side==='LONG'?'🔴':'🟢'} #${e.coin} ${detail}${context}`;
+ if(e.kind==='RISK'){
+  text.title=`Estimated liquidation price · ${e.distance.toFixed(2)}% from live reference · snapshot ${Math.floor((e.time-e.snapshotTime)/1000)}s old`;
+  const referral=document.createElement('a');referral.href='https://app.hyperliquid.xyz/join/CR2140';referral.target='_blank';referral.rel='noopener noreferrer';referral.textContent='[HyperLiquid]';referral.setAttribute('aria-label','Open Hyperliquid using the referral link');
+  row.append(text,referral);feed.prepend(row);while(feed.children.length>100)feed.lastChild.remove();return
+ }
  const dash=document.createElement('a');dash.href='https://hyperdash.info/trader/'+e.user;dash.target='_blank';dash.rel='noopener noreferrer';dash.textContent='[dash]';dash.setAttribute('aria-label','Open liquidated wallet on Hyperdash');
  const chart=document.createElement('a');chart.href='https://app.hyperliquid.xyz/trade/'+encodeURIComponent(e.coin);chart.target='_blank';chart.rel='noopener noreferrer';chart.textContent='[chart]';chart.setAttribute('aria-label','Open market chart on Hyperliquid');
  const time=document.createElement('time');time.dateTime=new Date(e.time).toISOString();time.textContent=new Date(e.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
