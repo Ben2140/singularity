@@ -28,16 +28,21 @@ test('normalizes Binance force orders and handles combined-stream messages', () 
   assert.deepEqual(parseLiquidationMessage('Binance', message, 'SOL'), []);
 });
 
-test('normalizes OKX swap liquidation details without inventing notional', () => {
+test('converts OKX contracts using the instrument contract value', () => {
   const message = {
     arg: { channel: 'liquidation-orders', instType: 'SWAP' },
     data: [{ instId: 'ETH-USDT-SWAP', details: [
       { posSide: 'short', side: 'buy', sz: '4', bkPx: '2500', ts: '1300' }
     ] }]
   };
-  const [liquidation] = parseLiquidationMessage('OKX', message, 'ETH');
+  const [liquidation] = parseLiquidationMessage('OKX', message, 'ETH', 0.1);
   assert.deepEqual([liquidation.side, liquidation.quantity, liquidation.price, liquidation.time], ['SHORT', 4, 2500, 1300]);
-  assert.equal(liquidation.notional, undefined);
+  assert.equal(liquidation.notional, 1000);
+  assert.equal(parseLiquidationMessage('OKX', message, 'ETH')[0].notional, undefined, 'never guess a missing contract value');
+  message.data[0].instId = 'BTC-USDT-SWAP';
+  message.data[0].details[0].sz = '6.97';
+  message.data[0].details[0].bkPx = '47990';
+  assert.ok(Math.abs(parseLiquidationMessage('OKX', message, 'BTC', 0.01)[0].notional - 3344.903) < 1e-8);
 });
 
 test('normalizes Bitget public aggregate liquidation events', () => {
@@ -70,6 +75,7 @@ test('exchange feeds track subscription status, deduplicate events and retry', (
     onEvent: (event) => events.push(event),
     onStatus: (status) => statuses.push(status),
     WebSocketCtor: FakeSocket,
+    fetchFn: async () => ({ ok: true, json: async () => ({ code: '0', data: [{ instId: 'BTC-USDT-SWAP', ctType: 'linear', ctValCcy: 'BTC', ctVal: '0.01' }] }) }),
     setTimeoutFn: (callback, delay) => { timers.push({ callback, delay }); return timers.length; },
     clearTimeoutFn() {},
     setIntervalFn: () => 1,
@@ -105,5 +111,39 @@ test('exchange feeds track subscription status, deduplicate events and retry', (
   recovered.emit('message', { data: message });
   recovered.emit('message', { data: message });
   assert.equal(events.length, 1);
+  feeds.stop();
+});
+
+test('OKX metadata follows asset changes and failures do not invent amounts', async () => {
+  const sockets = [], events = [], statuses = [], timers = [], requests = [];
+  class FakeSocket {
+    constructor() { this.listeners = {}; sockets.push(this); }
+    addEventListener(name, callback) { this.listeners[name] = callback; }
+    close() {}
+    emit(name, data = {}) { this.listeners[name]?.(data); }
+  }
+  const feeds = createExchangeLiquidationFeeds({
+    onEvent: value => events.push(value), onStatus: value => statuses.push(value),
+    WebSocketCtor: FakeSocket,
+    fetchFn: url => new Promise(resolve => requests.push({ url, resolve })),
+    setTimeoutFn: (callback, delay) => { timers.push({ callback, delay }); return timers.length; },
+    clearTimeoutFn() {}, setIntervalFn() {}, clearIntervalFn() {}
+  });
+  const response = (coin, value) => ({ ok: true, json: async () => ({ code: '0', data: [{ instId: `${coin}-USDT-SWAP`, ctType: 'linear', ctValCcy: coin, ctVal: value }] }) });
+  const message = (coin) => JSON.stringify({ arg: { channel: 'liquidation-orders', instType: 'SWAP' }, data: [{ instId: `${coin}-USDT-SWAP`, details: [{ posSide: 'long', sz: '6.97', bkPx: '47990', ts: '1000' }] }] });
+  feeds.start('BTC');
+  feeds.setAsset('ETH');
+  requests[0].resolve(response('BTC', '0.01'));
+  requests[1].resolve(response('ETH', '0.1'));
+  await new Promise(setImmediate);
+  sockets[6].emit('message', { data: message('ETH') });
+  assert.ok(Math.abs(events[0].notional - 33449.03) < 1e-8);
+  feeds.setAsset('SOL');
+  requests[2].resolve({ ok: false, status: 503 });
+  await new Promise(setImmediate);
+  assert.match(statuses.at(-1), /contract value UNAVAILABLE; showing contracts/);
+  sockets[10].emit('message', { data: message('SOL') });
+  assert.equal(events.at(-1).notional, undefined);
+  assert.equal(timers.at(-1).delay, 30000);
   feeds.stop();
 });

@@ -144,12 +144,20 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.ok(vm.runInContext('state.playerY', context) < .5, 'flapping rises against gravity');
   vm.runInContext('state.velocity = 0; const yBeforeFall = state.playerY; animate(1100)', context);
   assert.ok(vm.runInContext('state.playerY > yBeforeFall', context), 'gravity pulls the character down');
-  vm.runInContext(`const originalRandom = Math.random; const randomValues = [0.1, 0, 0.9, 1]; Math.random = () => randomValues.shift();
+  vm.runInContext(`const originalRandom = Math.random; const randomValues = [0.1, 0, 0.9, 0.999]; Math.random = () => randomValues.shift();
     spawn({price: 100, kind: 'OPEN'}); spawn({price: 100, kind: 'OPEN'}); Math.random = originalRandom`, context);
   assert.deepEqual(Array.from(vm.runInContext('state.items.map(i => [i.x, i.direction, i.height, i.y])', context), row => Array.from(row)),
     [[-25, 1, 0.12, 96], [825, -1, 0.88, 400]], 'events start on either side at independent random heights');
   vm.runInContext('state.height = 270; placePellets()', context);
-  assert.deepEqual(Array.from(vm.runInContext('state.items.map(i => i.y)', context)), [72, 224], 'random heights scale with the arena');
+  assert.deepEqual(Array.from(vm.runInContext('state.items.map(i => Math.round(i.y))', context)), [72, 224], 'random heights scale with the arena');
+  vm.runInContext(`state.items = []; state.height = 470; placePellets(); Math.random = () => 0;
+    for (let i=0; i<10; i++) spawn({price:100, points:i});
+    Math.random = originalRandom`, context);
+  assert.equal(vm.runInContext('state.items.length', context), 5);
+  assert.deepEqual(Array.from(vm.runInContext('state.items.map(i => i.points).sort((a,b)=>a-b)', context)), [5, 6, 7, 8, 9], 'crowded lanes retain higher-priority events');
+  assert.ok(vm.runInContext('state.items.every((a,i) => state.items.every((b,j) => i===j || Math.abs(a.y-b.y)>=48))', context), 'bursts have separated lanes');
+  vm.runInContext('state.height = 190; placePellets()', context);
+  assert.ok(vm.runInContext('state.items.every((a,i) => state.items.every((b,j) => i===j || Math.abs(a.y-b.y)>=48))', context), 'lanes remain separated after resizing');
   vm.runInContext('state.height = 470; state.velocity = 0; state.items = [{ x: 421, height: .1, direction: 1 }, { x: 379, height: .9, direction: -1 }]; animate(1150)', context);
   assert.equal(element('#score').textContent, '0002', 'events dodged from both directions earn points');
   vm.runInContext('animate(1200)', context);
