@@ -17,3 +17,7 @@ Open `index.html` or deploy with GitHub Pages. No build step, wallet connection,
 Open `arcade/` from the dashboard to play the trade-catching game. Choose BTC, ETH, or SOL and a Bull or Bear, then use the arrow keys, touch controls, or drag the character to catch public perpetual trade prints. The game subscribes to Hyperliquid's live WebSocket and polls recent trades if the stream is quiet or disconnected; it does not invent liquidations or place orders. The 60-second flow figures cover trades received while the page is open, not the complete market history.
 
 The arcade samples up to 12 addresses from public perpetual trades and requests at most one account snapshot every five seconds. A position within 2% of its estimated liquidation price becomes an amber five-point risk pellet. This is a partial sample, not market-wide coverage or a confirmed liquidation; the account snapshot and mark can become stale, and liquidation prices can change with account conditions.
+
+### Position events (arcade)
+
+Plain BUY/SELL prints no longer spawn pellets. Executions of $25k+ are looked up in the taker's `userFills` (one lookup every 4s) to read the `dir` label and `closedPnl`, producing liquidation (10 pts), take-profit / cut-loss (3) and open/close (2) pellets, alongside amber sampled imminent-risk alerts (5). Coverage is a sample, not market-wide.

@@ -10,7 +10,7 @@ test('live trades drive the selected character without replaying or duplicating 
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       textContent: '', innerHTML: '', dataset: {}, handlers: {},
-      classList: { toggle() {} }, setAttribute() {},
+      classList: { toggle() {} }, setAttribute() {}, querySelector() { return null; }, prepend() {}, children: [],
       addEventListener(name, handler) { this.handlers[name] = handler; }
     });
     return elements.get(selector);
@@ -33,6 +33,7 @@ test('live trades drive the selected character without replaying or duplicating 
   const response = (data) => ({ ok: true, json: async () => data });
   const context = vm.createContext({
     document: {
+      createElement: () => ({ append() {}, className: "", textContent: "" }),
       querySelector: element, querySelectorAll: (selector) => groups[selector] || [],
       addEventListener() {}
     },
@@ -50,6 +51,7 @@ test('live trades drive the selected character without replaying or duplicating 
     setInterval(callback) { intervals.push(callback); return intervals.length; }, clearInterval() {}
   });
   vm.runInContext(fs.readFileSync(require.resolve('./risk.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./game.js'), 'utf8'), context);
   await new Promise(setImmediate);
   sockets[0].onopen();
@@ -57,8 +59,8 @@ test('live trades drive the selected character without replaying or duplicating 
     { method: 'subscribe', subscription: { type: 'allMids' } },
     { method: 'subscribe', subscription: { type: 'trades', coin: 'BTC' } }
   ]);
-  sockets[0].onmessage({ data: JSON.stringify({ channel: 'allMids', data: { mids: { BTC: '105' } } }) });
-  assert.match(element('#market-price').textContent, /\$105/);
+  sockets[0].onmessage({ data: JSON.stringify({ channel: 'allMids', data: { mids: { BTC: '100.5' } } }) });
+  assert.match(element('#market-price').textContent, /\$100/);
 
   const trade = (tid, time = Date.now()) => ({ coin: 'BTC', side: 'B', px: '100', sz: '2', tid, time, users: [`0x${'a'.repeat(40)}`] });
   sockets[0].onmessage({ data: JSON.stringify({ channel: 'trades', data: [trade(1, Date.now() - 60000), trade(2)] }) });
@@ -70,7 +72,7 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.match(element('#risk-status').textContent, /Sampled SHORT/);
   vm.runInContext('state.items = []', context);
   sockets[0].onmessage({ data: JSON.stringify({ channel: 'trades', data: [trade(3)] }) });
-  assert.equal(vm.runInContext('state.items.length', context), 1);
+  assert.equal(vm.runInContext('state.items.length', context), 0);
   recent = [trade(3), trade(4)];
   vm.runInContext('state.lastWsTradeAt = 0', context);
   await vm.runInContext('pollRecentTrades()', context);
