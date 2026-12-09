@@ -13,7 +13,9 @@ test('classifies take profit, cut loss and open fills', () => {
 
 test('looks up the taker fill by tid and ignores small trades', async () => {
   const user = `0x${'b'.repeat(40)}`, events = [], asked = [];
+  let clock = 10000;
   const c = createEventClassifier({
+    now: () => clock,
     fetchFills: async (u) => { asked.push(u); return [{ coin: 'BTC', tid: 7, px: '100', sz: '1000', dir: 'Close Long', closedPnl: '9' }]; },
     onEvent: (e) => events.push(e), onStatus: () => {}
   });
@@ -21,6 +23,10 @@ test('looks up the taker fill by tid and ignores small trades', async () => {
   c.add({ coin: 'BTC', tid: 7, side: 'A', price: 100, notional: 100000, time: 1, users: [`0x${'a'.repeat(40)}`, user] });
   await c.tick();
   assert.deepEqual(asked, [user]);
+  assert.equal(events.length, 0, 'wait for the counterparty fill before classifying');
+  clock += 2000;
+  await c.tick();
+  assert.deepEqual(asked, [user, `0x${'a'.repeat(40)}`]);
   assert.equal(events[0].kind, 'PROFIT');
 });
 
@@ -45,11 +51,13 @@ test('identifies the liquidated wallet and side from confirmed fills on either s
   scenario = 1; clock += 2000;
   c.add({ coin: 'ETH', tid: 2, side: 'B', price: 1475.1, notional: 59004, time: 2, users: [buyer, seller] });
   await c.tick();
+  assert.equal(events.length, 1, 'do not emit a normal position event before checking the counterparty');
   clock += 2000; await c.tick();
-  assert.equal(events[2].label, 'LIQUIDATED LONG');
-  assert.equal(events[2].user, seller);
-  assert.equal(events[2].coin, 'ETH');
-  assert.equal(events[2].price, 1475.1);
+  assert.equal(events.length, 2, 'emit only the confirmed liquidation');
+  assert.equal(events[1].label, 'LIQUIDATED LONG');
+  assert.equal(events[1].user, seller);
+  assert.equal(events[1].coin, 'ETH');
+  assert.equal(events[1].price, 1475.1);
 });
 
 test('uses the counterparty fill side to identify a liquidated short', async () => {
