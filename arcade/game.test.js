@@ -27,7 +27,7 @@ test('live trades drive the selected character without replaying or duplicating 
     send(value) { this.sent.push(JSON.parse(value)); }
     close() { this.readyState = 3; }
   }
-  let releaseBtcCandles;
+  let releaseBtcCandles, onExchangeLiquidation;
   const btcCandles = new Promise((resolve) => { releaseBtcCandles = resolve; });
   let recent = [];
   const response = (data) => ({ ok: true, json: async () => data });
@@ -45,6 +45,10 @@ test('live trades drive the selected character without replaying or duplicating 
       if (request.type === 'candleSnapshot' && request.req.coin === 'BTC') return btcCandles;
       if (request.type === 'candleSnapshot') return response([{ t: Math.floor(Date.now() / 86400000) * 86400000, o: '200', h: '210', l: '190' }]);
       return response([{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ markPx: '100', openInterest: '5' }, { markPx: '200', openInterest: '6' }]]);
+    },
+    createExchangeLiquidationFeeds: ({ onEvent }) => {
+      onExchangeLiquidation = onEvent;
+      return { start() {}, setAsset() {}, stop() {} };
     },
     WebSocket: Socket, AbortSignal, console, devicePixelRatio: 1,
     ResizeObserver: class { observe() {} },
@@ -200,4 +204,8 @@ test('live trades drive the selected character without replaying or duplicating 
   vm.runInContext(`clock = Date.parse('2026-12-14T00:00:00Z'); rollLevelDay()`, context);
   assert.equal(element('#monday-high').textContent, '—');
   assert.equal(element('#weekly-open').textContent, '—');
+  onExchangeLiquidation({ exchange: 'Bitget', coin: 'BTC', side: 'SHORT', price: 50000, quantity: 0.0005, notional: 25, time: Date.now() });
+  const exchangeRow = element('#liquidation-feed').children[0];
+  assert.equal(exchangeRow.children[0].textContent, '🟢 Bitget #BTC Liquidated Short: $25.00 at $50.00K');
+  assert.equal(exchangeRow.children.length, 2, 'public exchange liquidation events have no wallet links');
 });
