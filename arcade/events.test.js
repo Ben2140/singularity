@@ -79,3 +79,39 @@ test('does not trust liquidation metadata on public trade prints', async () => {
   await c.tick();
   assert.equal(events.length, 0);
 });
+
+test('reuses one account response for multiple queued confirmed liquidations', async () => {
+  const buyer = `0x${'a'.repeat(40)}`, seller = `0x${'b'.repeat(40)}`, events = [], requests = [];
+  const c = createEventClassifier({
+    now: () => 10000,
+    fetchFills: async (user) => {
+      requests.push(user);
+      return [1, 2, 3].map(tid => ({ coin: 'BTC', tid, px: '100', sz: '600', side: 'A', time: 1000 + tid, liquidation: { liquidatedUser: seller } }));
+    },
+    onEvent: (e) => events.push(e), onStatus() {}
+  });
+  for (const tid of [1, 2, 3]) c.add({ coin: 'BTC', tid, side: 'A', notional: 60000, time: 1000 + tid, users: [buyer, seller] });
+  await c.tick();
+  assert.deepEqual(requests, [seller]);
+  assert.deepEqual(events.map(e => e.time).sort(), [1001, 1002, 1003]);
+  assert.ok(events.every(e => e.kind === 'LIQUIDATION' && e.user === seller));
+});
+
+test('retries a failed account lookup instead of losing the trade', async () => {
+  const user = `0x${'a'.repeat(40)}`, events = [], statuses = [];
+  let time = 10000, requests = 0;
+  const c = createEventClassifier({
+    now: () => time,
+    fetchFills: async () => {
+      if (++requests === 1) throw Error('HTTP 429');
+      return [{ coin: 'BTC', tid: 1, px: '100', sz: '600', side: 'A', liquidation: { liquidatedUser: user } }];
+    },
+    onEvent: e => events.push(e), onStatus: s => statuses.push(s)
+  });
+  c.add({ coin: 'BTC', tid: 1, side: 'A', notional: 60000, time: 1, users: [user, user] });
+  await c.tick();
+  assert.match(statuses.at(-1), /HTTP 429/);
+  time += 30000;
+  await c.tick();
+  assert.equal(events[0].kind, 'LIQUIDATION');
+});

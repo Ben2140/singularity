@@ -64,3 +64,47 @@ test('ignores a pending account response after a market change', async () => {
   await request;
   assert.equal(alerts.length, 0);
 });
+
+test('prioritizes accounts from larger trades and samples at most once per second', async () => {
+  let time = 100000;
+  const requested = [];
+  const scanner = createRiskScanner({
+    now: () => time, onAlert() {}, onStatus() {},
+    fetchState: async address => { requested.push(address); return position(1, '90'); }
+  });
+  scanner.reset('BTC');
+  scanner.setMark(100);
+  scanner.addUsers([account], 100);
+  scanner.addUsers([second], 100000);
+  scanner.addUsers([account], 200000);
+  await scanner.tick();
+  await scanner.tick();
+  assert.deepEqual(requested, [account]);
+  time += 1000;
+  await scanner.tick();
+  assert.deepEqual(requested, [account, second]);
+});
+
+test('alerts when a recent snapshot becomes imminent on a price update, but not after it expires', async () => {
+  let time = 100000;
+  const alerts = [];
+  const scanner = createRiskScanner({
+    now: () => time, onAlert: alert => alerts.push(alert), onStatus() {},
+    fetchState: async () => position(-1000, '103')
+  });
+  scanner.reset('BTC');
+  scanner.setMark(100);
+  scanner.addUsers([account]);
+  await scanner.tick();
+  assert.equal(alerts.length, 0);
+  time += 5000;
+  scanner.setMark(102);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].snapshotTime, 100000);
+  assert.equal(alerts[0].notional, 102000);
+  scanner.setMark(102.5);
+  assert.equal(alerts.length, 1, 'repeated price updates do not duplicate the alert');
+  time += 60000;
+  scanner.setMark(102);
+  assert.equal(alerts.length, 1, 'expired snapshots cannot generate alerts');
+});
