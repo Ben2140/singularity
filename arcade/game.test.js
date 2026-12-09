@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 test('live trades drive the selected character without replaying or duplicating prints', async () => {
-  const elements = new Map(), sockets = [], intervals = [];
+  const elements = new Map(), sockets = [], intervals = [], documentHandlers = {};
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       textContent: '', innerHTML: '', dataset: {}, handlers: {},
@@ -35,7 +35,7 @@ test('live trades drive the selected character without replaying or duplicating 
     document: {
       createElement: () => ({ children: [], append(...children) { this.children.push(...children); }, setAttribute() {}, className: "", textContent: "", querySelector(selector) { return selector === '.tag' ? this.children.find(child => child.className === 'tag') : null; } }),
       querySelector: element, querySelectorAll: (selector) => groups[selector] || [],
-      addEventListener() {}
+      addEventListener(name, handler) { documentHandlers[name] = handler; }
     },
     fetch: async (url, options) => {
       const request = JSON.parse(options.body);
@@ -118,11 +118,24 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.equal(imminent.children[1].textContent, '[HyperLiquid]');
   assert.equal(imminent.children[1].href, 'https://app.hyperliquid.xyz/join/CR2140');
   assert.equal(imminent.children.length, 2);
-  vm.runInContext('state.items = [{ x: 24.4, y: 48.5 }]; animate(1000)', context);
-  assert.equal(element('#score').textContent, '0001');
-  vm.runInContext('state.items = [{ x: 24.4, y: 48.5, risk: true }]; animate(1100)', context);
-  assert.equal(element('#score').textContent, '0006');
-  assert.equal(vm.runInContext('state.bursts.length', context), 2, 'caught pellets create explosions');
+  vm.runInContext('draw = () => {}; state.width = 800; state.height = 470; resetRun(); flap(); state.lastFrame = 1000; animate(1050)', context);
+  assert.ok(vm.runInContext('state.playerY', context) < .5, 'flapping rises against gravity');
+  vm.runInContext('state.velocity = 0; const yBeforeFall = state.playerY; animate(1100)', context);
+  assert.ok(vm.runInContext('state.playerY > yBeforeFall', context), 'gravity pulls the character down');
+  vm.runInContext('state.velocity = 0; state.items = [{ x: 54, y: 48 }]; animate(1150)', context);
+  assert.equal(element('#score').textContent, '0001', 'a dodged event earns one point');
+  vm.runInContext('animate(1200)', context);
+  assert.equal(element('#score').textContent, '0001', 'each event only scores once');
+  vm.runInContext('state.items = [{ x: 78, y: 48 + state.playerY * 400 }]; animate(1250)', context);
+  assert.equal(vm.runInContext('state.run', context), 'over', 'hitting an event ends the run');
+  assert.match(element('#round-label').textContent, /GAME OVER/);
+  vm.runInContext('flap()', context);
+  assert.equal(vm.runInContext('state.run', context), 'playing');
+  assert.equal(element('#score').textContent, '0000', 'restarting clears the score');
+  assert.equal(vm.runInContext('state.items.length', context), 0);
+  vm.runInContext('state.playerY = .999; state.velocity = 200; state.lastFrame = 1300; animate(1350)', context);
+  assert.equal(vm.runInContext('state.run', context), 'over', 'hitting the floor ends the run');
+  vm.runInContext('state.width = state.height = 0', context);
 
   eth.handlers.click();
   await new Promise(setImmediate);
@@ -131,31 +144,23 @@ test('live trades drive the selected character without replaying or duplicating 
   releaseBtcCandles(response([{ t: Date.now(), o: '100', h: '999', l: '90' }]));
   await new Promise(setImmediate);
   assert.equal(element('#daily-high').textContent, '$210.00');
-  vm.runInContext("state.bursts = [{life: .3}]; state.items = [{ x: 24.4, y: 48.5, user: '0x" + 'a'.repeat(40) + "', label: 'X', points: 3 }]; inspect(state.items[0])", context);
+  vm.runInContext("state.items = [{ x: 24.4, y: 48.5, user: '0x" + 'a'.repeat(40) + "', label: 'X' }]; inspect(state.items[0])", context);
   assert.equal(vm.runInContext('state.paused', context), true);
   const before = element('#score').textContent;
-  const burstLife = vm.runInContext('state.bursts[0].life', context);
+  const itemX = vm.runInContext('state.items[0].x', context);
   vm.runInContext('animate(2000)', context);
   assert.equal(element('#score').textContent, before);
-  assert.equal(vm.runInContext('state.bursts[0].life', context), burstLife, 'explosions pause during wallet inspection');
+  assert.equal(vm.runInContext('state.items[0].x', context), itemX, 'obstacles pause during wallet inspection');
   vm.runInContext('setPaused(false)', context);
   assert.equal(vm.runInContext('state.paused', context), false);
-
-  vm.runInContext('state.items = []; state.price = 200; state.priceAt = Date.now(); state.levels = { dh: 220, dl: 180 }; state.lastInput = Date.now() - 10001; updateAutoplay()', context);
-  assert.equal(vm.runInContext('state.auto', context), true);
-  assert.equal(vm.runInContext('state.playerY', context), 0.5);
-  vm.runInContext('move(-1)', context);
-  assert.equal(vm.runInContext('state.auto', context), false);
-  assert.equal(vm.runInContext('state.playerY', context), 0.42);
-  vm.runInContext('state.lastInput = Date.now() - 10001; state.priceAt = Date.now() - 30001; updateAutoplay()', context);
-  assert.equal(vm.runInContext('state.auto', context), false);
-  vm.runInContext("state.bias = ''; state.priceAt = Date.now(); updateAutoplay()", context);
-  assert.equal(vm.runInContext('state.bias', context), 'bull');
-  assert.equal(vm.runInContext('state.auto', context), true);
-  vm.runInContext('state.height = 470; state.width = 800; state.playerY = .5; state.items = [{x: 400, price: 220}]; placePellets(); updateAutoplay(.05)', context);
-  assert.ok(vm.runInContext('state.playerY', context) < .5, 'autoplay moves toward the approaching pellet');
-  assert.ok(vm.runInContext('state.playerY', context) > .4, 'autoplay moves smoothly rather than teleporting');
-  vm.runInContext('state.items = []; state.width = state.height = 0', context);
+  vm.runInContext('resetRun()', context);
+  let prevented = false;
+  documentHandlers.keydown({ key: ' ', preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(vm.runInContext('state.run', context), 'playing', 'space starts the game');
+  vm.runInContext('resetRun()', context);
+  documentHandlers.keydown({ key: ' ', target: { dataset: { bias: 'bull' }, matches(selector) { return selector === 'button'; } }, preventDefault() {} });
+  assert.equal(vm.runInContext('state.run', context), 'playing', 'space flaps while the chosen character button is focused');
 
   vm.runInContext(`
     const RealDate = Date;
@@ -208,4 +213,5 @@ test('live trades drive the selected character without replaying or duplicating 
   const exchangeRow = element('#liquidation-feed').children[0];
   assert.equal(exchangeRow.children[0].textContent, '🟢 Bitget #BTC Liquidated Short: $25.00 at $50.00K');
   assert.equal(exchangeRow.children.length, 2, 'public exchange liquidation events have no wallet links');
+  assert.equal(vm.runInContext('state.items.at(-1).label', context), 'Bitget SHORT', 'exchange liquidations also become obstacles');
 });

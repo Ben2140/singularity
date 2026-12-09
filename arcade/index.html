@@ -8,20 +8,20 @@
   <title>Wickbreaker — Bull / Bear Run</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
   <script src="risk.js?v=3" defer></script>
   <script src="events.js?v=5" defer></script>
   <script src="liquidation-feeds.js?v=1" defer></script>
-  <script src="game.js?v=16" defer></script>
+  <script src="game.js?v=17" defer></script>
 </head>
 <body>
   <main class="shell">
     <header class="topbar"><a class="brand" href="#top"><span>✳</span> WICKBREAKER</a><div class="data-status"><i id="status-dot"></i><b id="connection">CONNECTING</b><span>/ HYPERLIQUID</span></div></header>
-    <section class="intro" id="top"><div><p class="eyebrow">LIVE MARKET. ARCADE REFLEXES.</p><h1>Bull / Bear <span>Run</span></h1></div><p>Guide your bull or bear through live market prints.<br><b>Watch the levels. Swallow the tape.</b><br><a class="dashboard-link" href="../">← PERP WATCH DASHBOARD</a></p></section>
+    <section class="intro" id="top"><div><p class="eyebrow">LIVE MARKET. ARCADE REFLEXES.</p><h1>Bull / Bear <span>Run</span></h1></div><p>Guide your bull or bear through live market events.<br><b>Watch the levels. Dodge the tape.</b><br><a class="dashboard-link" href="../">← PERP WATCH DASHBOARD</a></p></section>
     <section class="game-card" aria-label="Live market arcade">
       <div class="game-toolbar"><div class="asset-picker" aria-label="Select market"><button class="asset active" data-asset="BTC" aria-pressed="true">BTC</button><button class="asset" data-asset="ETH" aria-pressed="false">ETH</button><button class="asset" data-asset="SOL" aria-pressed="false">SOL</button></div><div class="price-block"><b id="market-price">—</b><small>MID / MARK</small></div><div class="legend"><span><i></i>DAILY LEVELS</span><span><i class="weekend"></i>WEEKLY / WEEKEND</span></div></div>
-      <div class="arena-wrap"><canvas id="arena" aria-label="Bull or bear catching classified perp liquidation, risk and position events"></canvas><div class="game-hud"><span id="round-label">SELECT A SIDE</span><span><b id="score">0000</b> POINTS</span><span><b id="prints">0</b> LIVE PRINTS</span></div><div id="position-card" class="position-card" role="dialog" aria-live="polite" hidden></div><div class="arena-message" id="arena-message">After 10 seconds idle, the character follows pellets and the live price. Double-tap a pellet to check its wallet.</div></div>
-      <div class="controls-row"><div class="bias-picker"><button class="bias bull" data-bias="bull" aria-pressed="false">🐂 &nbsp;BULL</button><button class="bias bear" data-bias="bear" aria-pressed="false">🐻 &nbsp;BEAR</button></div><p><kbd>↑</kbd><kbd>↓</kbd> MOVE · AUTO AFTER 10S IDLE</p><div class="touch-controls"><button data-move="up" aria-label="Move up">▲</button><button data-move="down" aria-label="Move down">▼</button></div></div>
+      <div class="arena-wrap"><canvas id="arena" aria-label="Bull or bear dodging liquidation, imminent risk and position events"></canvas><div class="game-hud"><span id="round-label" aria-live="polite">SELECT A SIDE</span><span><b id="score">0000</b> DODGED</span><span><b id="prints">0</b> LIVE PRINTS</span></div><div id="position-card" class="position-card" role="dialog" aria-live="polite" hidden></div><div class="arena-message" id="arena-message">Choose a side, then tap or press Space to flap and dodge events.</div></div>
+      <div class="controls-row"><div class="bias-picker"><button class="bias bull" data-bias="bull" aria-pressed="false">🐂 &nbsp;BULL</button><button class="bias bear" data-bias="bear" aria-pressed="false">🐻 &nbsp;BEAR</button></div><p><kbd>SPACE</kbd> OR TAP TO FLAP</p><button id="flap-btn" type="button">FLAP / RESTART</button></div>
     </section>
     <section class="risk-panel" aria-labelledby="risk-title">
       <div class="section-title"><div><p class="eyebrow">CONFIRMED FILLS &amp; ESTIMATED RISKS · PARTIAL SAMPLE</p><h2 id="risk-title">Liquidations</h2></div></div>
