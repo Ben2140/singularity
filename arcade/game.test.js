@@ -42,7 +42,7 @@ test('live trades drive the selected character without replaying or duplicating 
       if (request.type === 'recentTrades') return response(recent);
       if (request.type === 'clearinghouseState') return response({ assetPositions: [{ position: { coin: 'BTC', szi: '-2', liquidationPx: '101' } }] });
       if (request.type === 'candleSnapshot' && request.req.coin === 'BTC') return btcCandles;
-      if (request.type === 'candleSnapshot') return response([{ t: Date.now(), o: '200', h: '210', l: '190' }]);
+      if (request.type === 'candleSnapshot') return response([{ t: Math.floor(Date.now() / 86400000) * 86400000, o: '200', h: '210', l: '190' }]);
       return response([{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ markPx: '100', openInterest: '5' }, { markPx: '200', openInterest: '6' }]]);
     },
     WebSocket: Socket, AbortSignal, console, devicePixelRatio: 1,
@@ -96,4 +96,51 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.equal(element('#score').textContent, before);
   vm.runInContext('setPaused(false)', context);
   assert.equal(vm.runInContext('state.paused', context), false);
+
+  vm.runInContext('state.price = 200; state.priceAt = Date.now(); state.levels = { dh: 220, dl: 180 }; state.lastInput = Date.now() - 10001; updateAutoplay()', context);
+  assert.equal(vm.runInContext('state.auto', context), true);
+  assert.equal(vm.runInContext('state.playerY', context), 0.5);
+  vm.runInContext('move(-1)', context);
+  assert.equal(vm.runInContext('state.auto', context), false);
+  assert.equal(vm.runInContext('state.playerY', context), 0.42);
+  vm.runInContext('state.lastInput = Date.now() - 10001; state.priceAt = Date.now() - 30001; updateAutoplay()', context);
+  assert.equal(vm.runInContext('state.auto', context), false);
+  vm.runInContext("state.bias = ''; state.priceAt = Date.now(); updateAutoplay()", context);
+  assert.equal(vm.runInContext('state.bias', context), 'bull');
+  assert.equal(vm.runInContext('state.auto', context), true);
+
+  vm.runInContext(`
+    const RealDate = Date;
+    let clock = RealDate.parse('2026-12-09T12:00:00Z');
+    Date = class extends RealDate { static now() { return clock } };
+    state.liveExtremes.clear();
+    buildLevels([
+      {t: Date.parse('2026-12-06T00:00:00Z'), o: 102, h: 115, l: 90},
+      {t: Date.parse('2026-12-09T00:00:00Z'), o: 120, h: 125, l: 110},
+      {t: Date.parse('2026-12-05T00:00:00Z'), o: 100, h: 110, l: 95}
+    ]);
+    price(150);
+  `, context);
+  assert.equal(vm.runInContext('state.levels.wh', context), 115, 'Wednesday mid must not change weekend high');
+  assert.equal(element('#daily-high').textContent, '$125.00');
+  vm.runInContext('updateTradeLevels(130, Date.now())', context);
+  assert.equal(element('#daily-high').textContent, '$130.00');
+  assert.equal(vm.runInContext('state.levels.wh', context), 115);
+  vm.runInContext(`buildLevels([
+    {t: Date.parse('2026-12-05T00:00:00Z'), o: 100, h: 110, l: 95},
+    {t: Date.parse('2026-12-06T00:00:00Z'), o: 102, h: 115, l: 90},
+    {t: Date.parse('2026-12-09T00:00:00Z'), o: 120, h: 125, l: 110}
+  ])`, context);
+  assert.equal(element('#daily-high').textContent, '$130.00', 'an older candle response must not erase a live trade high');
+  vm.runInContext(`state.liveExtremes.clear(); buildLevels([{t: Date.parse('2026-12-06T00:00:00Z'), o: 102, h: 115, l: 90}])`, context);
+  assert.equal(element('#daily-high').textContent, '—');
+  assert.equal(element('#weekend-high').textContent, '—', 'incomplete weekends must not show a partial high');
+  vm.runInContext(`clock = Date.parse('2026-12-05T12:00:00Z'); buildLevels([
+    {t: Date.parse('2026-12-05T00:00:00Z'), o: 100, h: 110, l: 95}
+  ]); updateTradeLevels(120, Date.now())`, context);
+  assert.equal(element('#daily-high').textContent, '$120.00');
+  assert.equal(element('#weekend-high').textContent, '$120.00', 'Saturday trades update the current weekend');
+  vm.runInContext(`clock = Date.parse('2026-12-12T00:00:00Z'); rollLevelDay()`, context);
+  assert.equal(element('#daily-high').textContent, '—');
+  assert.equal(element('#weekend-high').textContent, '—', 'the prior weekend is cleared at the next Saturday UTC');
 });
