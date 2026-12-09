@@ -10,6 +10,7 @@ const riskScanner=createRiskScanner({
  fetchState:user=>post({type:'clearinghouseState',user}),
  onStatus:text=>{$('#risk-status').textContent=text},
  onAlert:alert=>{
+  addLiquidation({...alert,coin:state.asset,price:alert.liquidationPrice,kind:'RISK'});
   addFeed({kind:'RISK',label:`IMMINENT ${alert.side}`,notional:alert.notional,price:alert.liquidationPrice,user:alert.user});
   spawn({user:alert.user,risk:true,kind:'RISK',label:`IMMINENT ${alert.side}`,notional:alert.notional,points:5,price:alert.liquidationPrice});
  }
@@ -17,20 +18,28 @@ const riskScanner=createRiskScanner({
 const COLORS={LIQUIDATION:'#ff5a67',RISK:'#f4c96b',PROFIT:'#63e6be',LOSS:'#ff9f6b',OPEN:'#8fb8ff',CLOSE:'#c4cdc8'};
 function spawn(item){if(!state.bias||!Number.isFinite(item.price)||item.price<=0)return;state.items.push({x:state.width+25,y:state.height/2,...item});state.items=state.items.slice(-100);const live=[...state.items];if(live.length>5){const[low]=live.sort((a,b)=>(a.points||0)-(b.points||0)||a.notional-b.notional);state.items=state.items.filter(i=>i!==low)}}
 function addFeed(e){const feed=$('#event-feed');if(feed.querySelector('.empty'))feed.innerHTML='';const row=document.createElement(e.user?'a':'div');row.className='ev '+e.kind.toLowerCase();if(e.user){row.href='https://hyperdash.info/trader/'+e.user;row.target='_blank';row.rel='noopener noreferrer';row.title='Open this wallet\'s positions'}for(const[cls,text]of[['tag',e.label],['size',money(e.notional)],['px',e.price?'@ '+money(e.price):''],['wallet',e.user?e.user.slice(0,6)+'…'+e.user.slice(-4)+' ↗':''],['when',new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})]]){const c=document.createElement('span');c.className=cls;c.textContent=text;row.append(c)}feed.prepend(row);while(feed.children.length>20)feed.lastChild.remove()}
+function nearbyLevel(price){
+ const levels=[['Daily High','dh'],['Daily Open','dO'],['Daily Low','dl'],['Previous Day High','ph'],['Monday High','mh'],['Weekly Open','wo'],['Weekend High','wh'],['Weekend Open','wO'],['Weekend Low','wl']];
+ const matches=levels.map(([name,key])=>({name,value:state.levels[key]})).filter(level=>Number.isFinite(level.value)&&level.value>0&&Math.abs(price-level.value)/level.value<=0.005);
+ matches.sort((a,b)=>Math.abs(price-a.value)/a.value-Math.abs(price-b.value)/b.value);
+ return matches[0];
+}
 function addLiquidation(e){
- if(e.notional<50000)return;
+ if(e.kind!=='RISK'&&e.notional<50000)return;
  const feed=$('#liquidation-feed');if(feed.querySelector('.empty'))feed.innerHTML='';
- const row=document.createElement('div');row.className='liquidation-row '+e.side.toLowerCase();
+ const row=document.createElement('div');row.className='liquidation-row '+e.side.toLowerCase()+(e.kind==='RISK'?' imminent':'');
  const amount='$'+(e.notional/1000).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'K';
  const executionPrice='$'+e.price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6});
- const text=document.createElement('span');text.textContent=`${e.side==='LONG'?'🔴':'🟢'} #${e.coin} Liquidated ${e.side==='LONG'?'Long':'Short'}: ${amount} at ${executionPrice}`;
+ const level=nearbyLevel(e.price),context=level?` (near current ${level.name} @ ${money(level.value)})`:'';
+ const detail=e.kind==='RISK'?`Imminent ${e.side==='LONG'?'Long':'Short'} Liquidation: ${amount} · ${e.distance.toFixed(2)}% away (estimated liq: ${executionPrice}, snapshot ${Math.floor((e.time-e.snapshotTime)/1000)}s old)`:`Liquidated ${e.side==='LONG'?'Long':'Short'}: ${amount} at ${executionPrice}`;
+ const text=document.createElement('span');text.textContent=`${e.kind==='RISK'?'⚠️ ':''}${e.side==='LONG'?'🔴':'🟢'} #${e.coin} ${detail}${context}`;
  const dash=document.createElement('a');dash.href='https://hyperdash.info/trader/'+e.user;dash.target='_blank';dash.rel='noopener noreferrer';dash.textContent='[dash]';dash.setAttribute('aria-label','Open liquidated wallet on Hyperdash');
  const chart=document.createElement('a');chart.href='https://app.hyperliquid.xyz/trade/'+encodeURIComponent(e.coin);chart.target='_blank';chart.rel='noopener noreferrer';chart.textContent='[chart]';chart.setAttribute('aria-label','Open market chart on Hyperliquid');
  const time=document.createElement('time');time.dateTime=new Date(e.time).toISOString();time.textContent=new Date(e.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
- row.append(text,dash,chart,time);feed.prepend(row);while(feed.children.length>20)feed.lastChild.remove()
+ row.append(text,dash,chart,time);feed.prepend(row);while(feed.children.length>100)feed.lastChild.remove()
 }
 const classifier=createEventClassifier({
- fetchFills:user=>post({type:'userFills',user}),
+ fetchFills:(user,time)=>post({type:'userFillsByTime',user,startTime:Math.max(0,time-5000)}),
  onStatus:text=>{$('#event-status').textContent=text;$('#liquidation-status').textContent=text},
  onEvent:event=>{if(event.kind==='LIQUIDATION')addLiquidation(event);addFeed(event);spawn({user:event.user,event:true,kind:event.kind,label:event.label,notional:event.notional,points:event.points,price:event.price})}
 });
@@ -105,7 +114,7 @@ function receiveTrades(data,source){
   if(!t||t.coin!==state.asset||!['B','A'].includes(t.side))continue;
   const px=Number(t.px),sz=Number(t.sz),time=Number(t.time??t.ts);
   if(!Number.isFinite(px)||!Number.isFinite(sz)||!(px>0&&sz>0)||!Number.isFinite(time)||time<Math.max(state.liveSince,Date.now()-15000))continue;
-  riskScanner.addUsers(t.users);
+  riskScanner.addUsers(t.users,px*sz);
   const id=tradeId(t);if(state.seen.has(id))continue;
   state.seen.add(id);state.seenOrder.push(id);if(state.seenOrder.length>10000)state.seen.delete(state.seenOrder.shift());
   const side=t.side==='B'?'B':'S',trade={side,price:px,size:sz,notional:px*sz,time};

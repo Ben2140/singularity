@@ -40,7 +40,7 @@ test('live trades drive the selected character without replaying or duplicating 
     fetch: async (url, options) => {
       const request = JSON.parse(options.body);
       if (request.type === 'recentTrades') return response(recent);
-      if (request.type === 'userFills') return response([{ coin: 'BTC', tid: 5, px: '100', sz: '600', side: 'A', dir: 'Close Long', liquidation: { liquidatedUser: request.user }, time: 123456 }]);
+      if (request.type === 'userFillsByTime') return response([{ coin: 'BTC', tid: 5, px: '100', sz: '600', side: 'A', dir: 'Close Long', liquidation: { liquidatedUser: request.user }, time: 123456 }]);
       if (request.type === 'clearinghouseState') return response({ assetPositions: [{ position: { coin: 'BTC', szi: '-2', liquidationPx: '101' } }] });
       if (request.type === 'candleSnapshot' && request.req.coin === 'BTC') return btcCandles;
       if (request.type === 'candleSnapshot') return response([{ t: Math.floor(Date.now() / 86400000) * 86400000, o: '200', h: '210', l: '190' }]);
@@ -71,6 +71,7 @@ test('live trades drive the selected character without replaying or duplicating 
   await vm.runInContext('riskScanner.tick()', context);
   assert.equal(vm.runInContext('state.items.filter(item => item.risk).length', context), 1);
   assert.match(element('#risk-status').textContent, /Sampled SHORT/);
+  assert.match(element('#liquidation-feed').children[0].children[0].textContent, /Imminent Short Liquidation.*estimated liq: \$101\.00/);
   vm.runInContext('state.items = []', context);
   sockets[0].onmessage({ data: JSON.stringify({ channel: 'trades', data: [trade(3)] }) });
   assert.equal(vm.runInContext('state.items.length', context), 0);
@@ -87,9 +88,17 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.equal(row.children[2].href, 'https://app.hyperliquid.xyz/trade/BTC');
   assert.equal(row.children[3].dateTime, new Date(123456).toISOString());
   vm.runInContext(`addLiquidation({ side: 'SHORT', coin: 'BTC', notional: 49999, price: 100, user: '${liquidated}', time: 123456 })`, context);
-  assert.equal(element('#liquidation-feed').children.length, 1, 'fills below $50K are not shown');
+  assert.equal(element('#liquidation-feed').children.length, 2, 'fills below $50K are not shown');
   vm.runInContext(`addLiquidation({ side: 'SHORT', coin: 'BTC', notional: 50000, price: 100, user: '${liquidated}', time: 123456 })`, context);
   assert.match(element('#liquidation-feed').children[0].children[0].textContent, /🟢 #BTC Liquidated Short: \$50\.00K/);
+  vm.runInContext(`state.levels = { mh: 50000, wo: 50500 }; addLiquidation({ side: 'SHORT', coin: 'BTC', notional: 60000, price: 49923, user: '${liquidated}', time: 123456 })`, context);
+  assert.match(element('#liquidation-feed').children[0].children[0].textContent, /near current Monday High @ \$50,000/);
+  vm.runInContext(`state.levels = { mh: 51000 }; addLiquidation({ side: 'SHORT', coin: 'BTC', notional: 60000, price: 49923, user: '${liquidated}', time: 123456 })`, context);
+  assert.doesNotMatch(element('#liquidation-feed').children[0].children[0].textContent, /near current/);
+  assert.equal(vm.runInContext("state.levels = { mh: 100 }; nearbyLevel(100.5)?.name", context), 'Monday High');
+  assert.equal(vm.runInContext('nearbyLevel(100.5001)', context), undefined);
+  vm.runInContext(`state.levels = { mh: 100 }; addLiquidation({ kind: 'RISK', side: 'SHORT', coin: 'BTC', notional: 200000, price: 100.4, distance: 0.2, user: '${liquidated}', time: 123456, snapshotTime: 121456 })`, context);
+  assert.match(element('#liquidation-feed').children[0].children[0].textContent, /Imminent Short Liquidation.*0\.20% away.*near current Monday High/);
   vm.runInContext('state.items = [{ x: 24.4, y: 48.5 }]; animate(1000)', context);
   assert.equal(element('#score').textContent, '0001');
   vm.runInContext('state.items = [{ x: 24.4, y: 48.5, risk: true }]; animate(1100)', context);
