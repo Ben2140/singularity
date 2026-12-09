@@ -1,8 +1,9 @@
 'use strict';
 const INFO='https://api.hyperliquid.xyz/info',WS='wss://api.hyperliquid.xyz/ws';
 const $=s=>document.querySelector(s),canvas=$('#arena'),ctx=canvas.getContext('2d');
-const state={asset:'BTC',generation:0,liveSince:Date.now()-5000,price:0,lastMidAt:0,levels:{},socket:null,pingTimer:null,pollGeneration:null,bias:'',playerY:.5,width:0,height:0,score:0,printCount:0,items:[],trades:[],mouthUntil:0,raf:0,retry:0,lastTradeAt:0,lastWsTradeAt:0,seen:new Set(),seenOrder:[],lastFrame:0,feedSource:'WAITING',paused:false,inspectToken:0};
-const money=n=>n>=1000?'$'+n.toLocaleString('en-US',{maximumFractionDigits:0}):'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
+const DAY=86400000,IDLE_MS=10000;
+const state={asset:'BTC',generation:0,liveSince:Date.now()-5000,price:0,priceAt:0,lastMidAt:0,levels:{},levelDay:Math.floor(Date.now()/DAY)*DAY,liveExtremes:new Map(),socket:null,pingTimer:null,pollGeneration:null,bias:'',playerY:.5,lastInput:Date.now(),auto:false,width:0,height:0,score:0,printCount:0,items:[],trades:[],mouthUntil:0,raf:0,retry:0,lastTradeAt:0,lastWsTradeAt:0,seen:new Set(),seenOrder:[],lastFrame:0,feedSource:'WAITING',paused:false,inspectToken:0};
+const money=n=>n>=1000?'$'+n.toLocaleString('en-US',{maximumFractionDigits:2}):'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
 const qty=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:4});
 async function post(payload){const r=await fetch(INFO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()}
 const riskScanner=createRiskScanner({
@@ -21,10 +22,42 @@ const classifier=createEventClassifier({
  onStatus:text=>{$('#event-status').textContent=text},
  onEvent:event=>{addFeed(event);spawn({user:event.user,event:true,kind:event.kind,label:event.label,notional:event.notional,points:event.points})}
 });
-function price(p){if(Number.isFinite(p)&&p>0){state.price=p;$('#market-price').textContent=money(p);draw()}}
+function price(p){if(Number.isFinite(p)&&p>0){state.price=p;state.priceAt=Date.now();$('#market-price').textContent=money(p);draw()}}
 function setStatus(text,live=false){$('#connection').textContent=text;$('#status-dot').classList.toggle('live',live)}
 function setLevelValues(){for(const[id,key]of[['daily-high','dh'],['daily-open','dO'],['daily-low','dl'],['weekend-high','wh'],['weekend-open','wO'],['weekend-low','wl']])$('#'+id).textContent=state.levels[key]?money(state.levels[key]):'—'}
-function buildLevels(candles){const now=Date.now(),today=Math.floor(now/86400000)*86400000,daily=candles.find(c=>c.t===today)||candles.at(-1),weekendCandles=candles.filter(c=>[0,6].includes(new Date(c.t).getUTCDay()));let wk=null;if(weekendCandles.length){const latest=weekendCandles.at(-1),saturday=latest.t-(new Date(latest.t).getUTCDay()===0?86400000:0),group=weekendCandles.filter(c=>c.t>=saturday&&c.t<saturday+172800000);if(group.length)wk={high:Math.max(...group.map(c=>c.h)),low:Math.min(...group.map(c=>c.l)),open:group.find(c=>new Date(c.t).getUTCDay()===6)?.o||group[0].o}}state.levels={dh:daily?.h,dO:daily?.o,dl:daily?.l,wh:wk?.high,wO:wk?.open,wl:wk?.low};setLevelValues();draw()}
+function weekendStart(today){const day=new Date(today).getUTCDay();return today-((day+1)%7)*DAY}
+function buildLevels(candles){
+ const today=Math.floor(Date.now()/DAY)*DAY,saturday=weekendStart(today);
+ const valid=candles.filter(c=>Number.isFinite(c.t)&&c.t%DAY===0&&c.t<=today&&[c.o,c.h,c.l].every(v=>Number.isFinite(v)&&v>0)&&c.h>=c.l).sort((a,b)=>a.t-b.t);
+ const adjusted=valid.map(c=>{const live=state.liveExtremes.get(c.t);return live?{...c,h:Math.max(c.h,live.high),l:Math.min(c.l,live.low)}:c});
+ const daily=adjusted.find(c=>c.t===today),weekend=adjusted.filter(c=>c.t>=saturday&&c.t<saturday+2*DAY);
+ const completeWeekend=weekend.some(c=>c.t===saturday)&&(today===saturday||weekend.some(c=>c.t===saturday+DAY));
+ state.levelDay=today;
+ state.levels={dh:daily?.h,dO:daily?.o,dl:daily?.l,wh:completeWeekend?Math.max(...weekend.map(c=>c.h)):undefined,wO:weekend.find(c=>c.t===saturday)?.o,wl:completeWeekend?Math.min(...weekend.map(c=>c.l)):undefined};
+ setLevelValues();draw()
+}
+function updateTradeLevels(px,time){
+ const today=Math.floor(Date.now()/DAY)*DAY,day=Math.floor(time/DAY)*DAY;
+ if(day!==today)return;
+ const previous=state.liveExtremes.get(day);
+ state.liveExtremes.set(day,{high:previous?Math.max(previous.high,px):px,low:previous?Math.min(previous.low,px):px});
+ if(state.levelDay!==today){rollLevelDay();return}
+ if(Number.isFinite(state.levels.dh))state.levels.dh=Math.max(state.levels.dh,px);
+ if(Number.isFinite(state.levels.dl))state.levels.dl=Math.min(state.levels.dl,px);
+ if(day===weekendStart(today)||day===weekendStart(today)+DAY){
+  if(Number.isFinite(state.levels.wh))state.levels.wh=Math.max(state.levels.wh,px);
+  if(Number.isFinite(state.levels.wl))state.levels.wl=Math.min(state.levels.wl,px)
+ }
+ setLevelValues()
+}
+function rollLevelDay(){
+ const today=Math.floor(Date.now()/DAY)*DAY;
+ if(state.levelDay===today)return;
+ state.levelDay=today;state.levels.dh=state.levels.dO=state.levels.dl=undefined;
+ if(new Date(today).getUTCDay()===6)state.levels.wh=state.levels.wO=state.levels.wl=undefined;
+ for(const day of state.liveExtremes.keys())if(day<weekendStart(today))state.liveExtremes.delete(day);
+ setLevelValues();loadCandles()
+}
 async function loadCandles(){
  const generation=state.generation,asset=state.asset;
  try{const end=Date.now(),data=await post({type:'candleSnapshot',req:{coin:asset,interval:'1d',startTime:end-35*86400000,endTime:end}});
@@ -32,7 +65,7 @@ async function loadCandles(){
   if(!Array.isArray(data)||!data.length)throw Error('No candles');
   buildLevels(data.map(c=>({t:+c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c})));
   $('#updated').textContent='UPDATED '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-  $('#data-note').textContent='Daily and weekend levels use Hyperliquid daily candles in UTC. Weekend values are aggregated from the most recent Saturday and Sunday.';
+  $('#data-note').textContent='Daily and most recent weekend levels use UTC Hyperliquid perp candles, updated with observed current-day trades. Weekend means Saturday and Sunday, not the full week.';
  }catch(e){if(generation!==state.generation)return;$('#updated').textContent='CANDLE DATA UNAVAILABLE';$('#data-note').textContent=`Could not load live levels (${e.message}).`}
 }
 async function loadContext(){
@@ -61,7 +94,7 @@ function receiveTrades(data,source){
   const id=tradeId(t);if(state.seen.has(id))continue;
   state.seen.add(id);state.seenOrder.push(id);if(state.seenOrder.length>10000)state.seen.delete(state.seenOrder.shift());
   const side=t.side==='B'?'B':'S',trade={side,price:px,size:sz,notional:px*sz,time};
-  state.trades.push(trade);
+  state.trades.push(trade);updateTradeLevels(px,time);
   classifier.add({tid:t.tid,hash:t.hash,coin:t.coin,side:t.side,price:px,notional:trade.notional,time,users:t.users});
   accepted++;
  }
@@ -107,57 +140,47 @@ function resize(){const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixe
 function getRange(){const vals=[state.price,...Object.values(state.levels).filter(Number.isFinite),...state.items.map(i=>i.price)].filter(n=>n>0);if(!vals.length)return[0,100];let low=Math.min(...vals),high=Math.max(...vals);if(high===low){low*=.99;high*=1.01}const pad=(high-low)*.15;return[low-pad,high+pad]}
 function drawCharacter(x,y,now){
  const bull=state.bias==='bull',incoming=state.items.some(i=>i.x>x+10&&i.x-x<260&&Math.abs(i.y-y)<60),open=incoming||now<state.mouthUntil;
- ctx.save();ctx.translate(x,y);ctx.lineJoin='round';ctx.lineCap='round';ctx.lineWidth=1.6;
- const fur=bull?'#8a5a3b':'#7d5a3c',light=bull?'#c99a6e':'#c9a77e',line=bull?'#d8b690':'#dbc09a',tie=bull?'#2fd08a':'#ff5a67';
- // suit jacket with pinstripes
- ctx.fillStyle='#16243d';ctx.strokeStyle='#3a5580';ctx.beginPath();ctx.moveTo(-26,24);ctx.quadraticCurveTo(-30,4,-14,2);ctx.lineTo(10,2);ctx.quadraticCurveTo(16,12,14,24);ctx.closePath();ctx.fill();ctx.stroke();
- ctx.strokeStyle='#ffffff1c';ctx.lineWidth=1;for(let i=-20;i<=10;i+=6){ctx.beginPath();ctx.moveTo(i,6);ctx.lineTo(i-1,23);ctx.stroke()}
- ctx.lineWidth=1.6;ctx.fillStyle='#f3f6f4';ctx.strokeStyle='#cfd8d3';ctx.beginPath();ctx.moveTo(-3,2);ctx.lineTo(5,2);ctx.lineTo(2,14);ctx.closePath();ctx.fill();ctx.stroke();
- ctx.fillStyle=tie;ctx.strokeStyle=tie;ctx.beginPath();ctx.moveTo(0,3);ctx.lineTo(4,3);ctx.lineTo(5,8);ctx.lineTo(2,20);ctx.lineTo(-1,8);ctx.closePath();ctx.fill();
- // tail
- ctx.strokeStyle=line;ctx.fillStyle=fur;ctx.beginPath();ctx.moveTo(-26,16);ctx.quadraticCurveTo(-36,10,-37,18);ctx.stroke();
- // head
- ctx.fillStyle=fur;ctx.strokeStyle=line;
+ ctx.save();ctx.translate(x,y);ctx.lineJoin='round';ctx.lineWidth=2;
+ ctx.fillStyle=bull?'#91b94b':'#b88a61';ctx.strokeStyle=bull?'#d4e49a':'#e0cba6';
  if(bull){
-  ctx.fillStyle='#f1e6c9';ctx.strokeStyle='#fff6dc';ctx.beginPath();ctx.moveTo(8,-14);ctx.quadraticCurveTo(10,-30,24,-34);ctx.quadraticCurveTo(18,-24,16,-12);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.moveTo(-6,-14);ctx.quadraticCurveTo(-12,-28,-26,-30);ctx.quadraticCurveTo(-18,-20,-12,-10);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.fillStyle=fur;ctx.strokeStyle=line;ctx.beginPath();ctx.ellipse(3,-6,15,14,0,0,Math.PI*2);ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.ellipse(-9,-9,6,3,.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-15,-16);ctx.lineTo(-24,-31);ctx.lineTo(-5,-21);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.moveTo(5,-21);ctx.lineTo(22,-31);ctx.lineTo(15,-13);ctx.closePath();ctx.fill();ctx.stroke();
  }else{
-  ctx.beginPath();ctx.arc(-8,-19,6,0,Math.PI*2);ctx.arc(12,-19,6,0,Math.PI*2);ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.ellipse(3,-6,16,14,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.arc(-15,-18,7,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.arc(11,-20,7,0,Math.PI*2);ctx.fill();ctx.stroke();
  }
- // muzzle: fixed upper snout plus a hinged lower jaw that swings down when pellets approach
- const jaw=open?.55:.05;
- ctx.fillStyle='#2a1512';ctx.beginPath();ctx.ellipse(21,3,9,5*(open?1.4:.3),0,0,Math.PI*2);ctx.fill();
- ctx.save();ctx.translate(12,3);ctx.rotate(jaw);ctx.fillStyle=light;ctx.strokeStyle=line;ctx.beginPath();ctx.ellipse(10,3,11,4.5,0,0,Math.PI*2);ctx.fill();ctx.stroke();
- if(open){ctx.fillStyle='#f3f6f4';ctx.beginPath();ctx.moveTo(8,-1);ctx.lineTo(10,-4);ctx.lineTo(12,-1);ctx.fill()}ctx.restore();
- ctx.fillStyle=light;ctx.strokeStyle=line;ctx.beginPath();ctx.ellipse(19,-3,12,6.5,-.08,0,Math.PI*2);ctx.fill();ctx.stroke();
- ctx.fillStyle='#14110f';ctx.beginPath();ctx.ellipse(28,-6,2.4,1.8,0,0,Math.PI*2);ctx.fill();
- ctx.beginPath();ctx.arc(8,-11,2.2,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#14110f';ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(4,-16);ctx.lineTo(12,-14);ctx.stroke();
- if(bull){ctx.strokeStyle='#f4c96b';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(27,-1,3,0,Math.PI*2);ctx.stroke()}
+ ctx.beginPath();if(open){ctx.moveTo(0,0);ctx.arc(0,0,24,.4,Math.PI*2-.4);ctx.closePath()}else ctx.arc(0,0,24,0,Math.PI*2);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#111915';ctx.beginPath();ctx.arc(5,-11,2.5,0,Math.PI*2);ctx.fill();
  ctx.restore();
 }
 function draw(){const w=state.width,h=state.height;if(!w||!h)return;ctx.clearRect(0,0,w,h);ctx.fillStyle='#091310';ctx.fillRect(0,0,w,h);const compact=w<500,labelWidth=compact?62:82,pad={l:18,r:labelWidth,t:48,b:22},cw=Math.max(40,w-pad.l-pad.r),ch=h-pad.t-pad.b,[lo,hi]=getRange(),y=p=>pad.t+(hi-p)/(hi-lo)*ch;ctx.strokeStyle='#a6f36b0d';for(let i=0;i<6;i++){const yy=pad.t+i*ch/5;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke()}
- const raw=[['dh','Daily High','#63e6be'],['dO','Daily Open','#63e6be'],['dl','Daily Low','#63e6be'],['wh','Weekend High','#f4c96b'],['wO','Weekend Open','#f4c96b'],['wl','Weekend Low','#f4c96b']].filter(([key])=>Number.isFinite(state.levels[key])&&state.levels[key]>=lo&&state.levels[key]<=hi).map(([key,label,color])=>{const v=state.levels[key],isHigh=key==='dh'||key==='wh',isLow=key==='dl'||key==='wl',broke=state.price&&(isHigh&&state.price>v||isLow&&state.price<v),val=broke?state.price:v;return{key,label:`${broke?'New '+label:label}: ${money(val)}`,color,y:y(val)}}).sort((a,b)=>a.y-b.y);
+ const raw=[['dh','Daily High','#63e6be'],['dO','Daily Open','#63e6be'],['dl','Daily Low','#63e6be'],['wh','Weekend High','#f4c96b'],['wO','Weekend Open','#f4c96b'],['wl','Weekend Low','#f4c96b']].filter(([key])=>Number.isFinite(state.levels[key])&&state.levels[key]>=lo&&state.levels[key]<=hi).map(([key,label,color])=>({key,label:`${label}: ${money(state.levels[key])}`,color,y:y(state.levels[key])})).sort((a,b)=>a.y-b.y);
  const groups=[];for(const level of raw){let group=groups.at(-1);if(!group||Math.abs(level.y-group.center)>11){group={center:level.y,levels:[]};groups.push(group)}group.levels.push(level);group.center=group.levels.reduce((sum,item)=>sum+item.y,0)/group.levels.length}
- for(const group of groups){const thick=Math.min(5,1.5+group.levels.length*1.25);ctx.strokeStyle=group.levels.length>1?'#fff':'#ffffff77';ctx.lineWidth=thick;ctx.setLineDash(group.levels.some(l=>l.key[0]==='w')?[5,4]:[]);ctx.beginPath();ctx.moveTo(pad.l,group.center);ctx.lineTo(w-pad.r,group.center);ctx.stroke();ctx.setLineDash([]);group.levels.forEach((level,index)=>{const labelY=group.center+(index%2===0?-8:12),font=compact?7:8;ctx.font=`500 ${font}px "DM Mono", monospace`;const text=level.label,textW=ctx.measureText(text).width,edgePad=4;const slotLeft=pad.l+index*(cw/group.levels.length),slotRight=pad.l+(index+1)*(cw/group.levels.length);let x=Math.max(slotLeft+edgePad,Math.min(slotRight-textW-edgePad,slotLeft+(slotRight-slotLeft-textW)/2));if(textW+edgePad*2>slotRight-slotLeft)x=index%2===0?pad.l+edgePad:w-pad.r-textW-edgePad;ctx.fillStyle='#07100fdd';ctx.fillRect(x-3,labelY-font+1,textW+6,font+3);ctx.fillStyle=level.color;ctx.fillText(text,x,labelY);})}
+ for(const group of groups){group.levels.forEach((level,index)=>{ctx.strokeStyle='#ffffff77';ctx.lineWidth=1.5;ctx.setLineDash(level.key[0]==='w'?[5,4]:[]);ctx.beginPath();ctx.moveTo(pad.l,level.y);ctx.lineTo(w-pad.r,level.y);ctx.stroke();ctx.setLineDash([]);const labelY=group.center+(index%2===0?-8:12),font=compact?7:8;ctx.font=`500 ${font}px "DM Mono", monospace`;const text=level.label,textW=ctx.measureText(text).width,edgePad=4;const slotLeft=pad.l+index*(cw/group.levels.length),slotRight=pad.l+(index+1)*(cw/group.levels.length);let x=Math.max(slotLeft+edgePad,Math.min(slotRight-textW-edgePad,slotLeft+(slotRight-slotLeft-textW)/2));if(textW+edgePad*2>slotRight-slotLeft)x=index%2===0?pad.l+edgePad:w-pad.r-textW-edgePad;ctx.fillStyle='#07100fdd';ctx.fillRect(x-3,labelY-font+1,textW+6,font+3);ctx.fillStyle=level.color;ctx.fillText(text,x,labelY);})}
  if(state.price){const yy=y(state.price);ctx.setLineDash([3,5]);ctx.strokeStyle='#eff6ee88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#eef5ef';ctx.font='10px "DM Mono", monospace';ctx.fillText(money(state.price),pad.l+3,Math.max(pad.t+12,yy-6))}
  const px=pad.l+Math.min(cw*.16,72),py=pad.t+state.playerY*ch;drawCharacter(px,py,performance.now());for(const item of state.items){ctx.save();ctx.fillStyle=COLORS[item.kind]||'#f4c96b';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=8;ctx.beginPath();ctx.arc(item.x,item.y,5+Math.min(5,Math.log10(item.notional+1)),0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.font=`${compact?7:8}px "DM Mono", monospace`;ctx.fillText(`${item.label||'RISK'} ${money(item.notional)}`,item.x+9,item.y+3);ctx.restore()}if(!state.items.length){ctx.fillStyle='#718078';ctx.font='10px "DM Mono", monospace';ctx.fillText(state.bias?'Waiting for a liquidation, risk alert, or position event…':'Choose Bull or Bear to guide the character',pad.l+10,h-pad.b-12)}}
-function animate(now){if(state.paused){state.lastFrame=now;state.raf=requestAnimationFrame(animate);return}const dt=state.lastFrame?Math.min((now-state.lastFrame)/1000,.05):0;state.lastFrame=now;const padL=18,labelWidth=state.width<500?62:82,cw=Math.max(40,state.width-padL-labelWidth),playerX=padL+Math.min(cw*.16,72),playerY=48+state.playerY*Math.max(1,state.height-70);for(const item of state.items){item.x-=110*dt;if(state.bias&&item.x<=playerX+24&&item.x>=playerX-25&&Math.abs(item.y-playerY)<34){state.score+=item.points||(item.risk?5:1);$('#score').textContent=String(state.score).padStart(4,'0');state.mouthUntil=now+300;item.caught=true}else if(item.x<playerX-45){item.missed=true}}state.items=state.items.filter(i=>!i.missed&&!i.caught&&i.x>-150);draw();state.raf=requestAnimationFrame(animate)}
-function chooseBias(b){state.bias=b;document.querySelectorAll('.bias').forEach(button=>{const selected=button.dataset.bias===b;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected))});$('#round-label').textContent=b==='bull'?'BULL · CATCHING LIVE EVENTS':'BEAR · CATCHING LIVE EVENTS';$('#arena-message').textContent='Red: liquidation (+10). Amber: sampled risk (+5). Others +2–3. Double-tap a pellet to check its wallet.';draw()}
-function move(dir){state.playerY=Math.max(.08,Math.min(.92,state.playerY+dir*.08));draw()}
+function roundLabel(){ $('#round-label').textContent=state.paused?'PAUSED · POSITION CHECK':state.bias?`${state.bias.toUpperCase()} · ${state.auto?'AUTO · FOLLOWING PRICE':'MANUAL'}`:'SELECT A SIDE' }
+function manualInput(){state.lastInput=Date.now();state.auto=false;roundLabel()}
+function updateAutoplay(){
+ const active=Date.now()-state.lastInput>=IDLE_MS&&state.price>0&&Date.now()-state.priceAt<30000;
+ if(active&&!state.bias)chooseBias('bull',false);
+ if(state.auto!==active){state.auto=active;roundLabel()}
+ if(active){const[lo,hi]=getRange();state.playerY=Math.max(0,Math.min(1,(hi-state.price)/(hi-lo)))}
+}
+function animate(now){if(state.paused){state.lastFrame=now;state.raf=requestAnimationFrame(animate);return}const dt=state.lastFrame?Math.min((now-state.lastFrame)/1000,.05):0;state.lastFrame=now;updateAutoplay();const padL=18,labelWidth=state.width<500?62:82,cw=Math.max(40,state.width-padL-labelWidth),playerX=padL+Math.min(cw*.16,72),playerY=48+state.playerY*Math.max(1,state.height-70);for(const item of state.items){item.x-=110*dt;if(state.bias&&item.x<=playerX+24&&item.x>=playerX-25&&Math.abs(item.y-playerY)<34){state.score+=item.points||(item.risk?5:1);$('#score').textContent=String(state.score).padStart(4,'0');state.mouthUntil=now+300;item.caught=true}else if(item.x<playerX-45){item.missed=true}}state.items=state.items.filter(i=>!i.missed&&!i.caught&&i.x>-150);draw();state.raf=requestAnimationFrame(animate)}
+function chooseBias(b,manual=true){state.bias=b;if(manual)manualInput();document.querySelectorAll('.bias').forEach(button=>{const selected=button.dataset.bias===b;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected))});roundLabel();$('#arena-message').textContent='Red: liquidation (+10). Amber: sampled risk (+5). Others +2–3. Double-tap a pellet to check its wallet.';draw()}
+function move(dir){if(state.paused)return;manualInput();state.playerY=Math.max(.08,Math.min(.92,state.playerY+dir*.08));draw()}
 document.querySelectorAll('.asset').forEach(button=>button.addEventListener('click',()=>{
  if(button.dataset.asset===state.asset)return;
  document.querySelectorAll('.asset').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button))});
  state.asset=button.dataset.asset;state.generation++;state.liveSince=Date.now()-5000;
  riskScanner.reset(state.asset);classifier.reset();setPaused(false);
  state.items=[];state.trades=[];state.seen.clear();state.seenOrder=[];
- state.price=0;state.lastMidAt=0;state.levels={};state.lastTradeAt=0;state.lastWsTradeAt=0;state.feedSource='WAITING';state.score=0;state.printCount=0;
+ state.price=0;state.priceAt=0;state.lastMidAt=0;state.levels={};state.levelDay=Math.floor(Date.now()/DAY)*DAY;state.liveExtremes.clear();state.lastTradeAt=0;state.lastWsTradeAt=0;state.feedSource='WAITING';state.score=0;state.printCount=0;
  $('#market-price').textContent='—';$('#open-interest').textContent='—';$('#updated').textContent='Loading candles';
  $('#score').textContent='0000';$('#prints').textContent='0';$('#flow-updated').textContent='Waiting for trades';
  setLevelValues();renderFeed();renderFlow();connect();pollRecentTrades();loadCandles();loadContext();
-}));document.querySelectorAll('.bias').forEach(button=>button.addEventListener('click',()=>chooseBias(button.dataset.bias)));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.paused){setPaused(false);return}if(state.paused)return;if(['ArrowUp','w','W'].includes(e.key)){e.preventDefault();move(-1)}if(['ArrowDown','s','S'].includes(e.key)){e.preventDefault();move(1)}});document.querySelectorAll('[data-move]').forEach(button=>button.addEventListener('pointerdown',e=>{e.preventDefault();move(button.dataset.move==='up'?-1:1)}));function setPaused(on){state.paused=on;$('#round-label').textContent=on?'PAUSED · POSITION CHECK':state.bias==='bull'?'BULL · CATCHING LIVE EVENTS':state.bias==='bear'?'BEAR · CATCHING LIVE EVENTS':'SELECT A SIDE';if(!on){$('#position-card').hidden=true;state.inspectToken++}}
+}));document.querySelectorAll('.bias').forEach(button=>button.addEventListener('click',()=>chooseBias(button.dataset.bias)));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.paused){setPaused(false);return}if(state.paused)return;if(['ArrowUp','w','W'].includes(e.key)){e.preventDefault();move(-1)}if(['ArrowDown','s','S'].includes(e.key)){e.preventDefault();move(1)}});document.querySelectorAll('[data-move]').forEach(button=>button.addEventListener('pointerdown',e=>{e.preventDefault();move(button.dataset.move==='up'?-1:1)}));function setPaused(on){state.paused=on;if(!on){$('#position-card').hidden=true;state.inspectToken++;manualInput()}roundLabel()}
 async function inspect(item){
  const token=++state.inspectToken,card=$('#position-card'),short=item.user.slice(0,6)+'…'+item.user.slice(-4);
  setPaused(true);state.inspectToken=token;card.hidden=false;
@@ -171,5 +194,5 @@ async function inspect(item){
  }catch(e){if(token!==state.inspectToken)return;card.innerHTML=head+`<p>Could not load positions (${e.message}).</p><div class="pc-actions">`+link+close+'</div>';$('#resume-btn').onclick=()=>setPaused(false)}
 }
 function pelletAt(e){const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,bd=34;for(const i of state.items){if(!i.user)continue;const d=Math.hypot(i.x-x,i.y-y);if(d<bd){bd=d;best=i}}return best}
-let dragging=false;let lastTap=0;canvas.addEventListener('pointerdown',e=>{const t=performance.now(),p=pelletAt(e);if(p&&t-lastTap<500){lastTap=0;inspect(p);return}lastTap=t;dragging=true;canvas.setPointerCapture(e.pointerId);setFromPointer(e)});canvas.addEventListener('pointermove',e=>{canvas.style.cursor=pelletAt(e)?'pointer':'';if(dragging)setFromPointer(e)});canvas.addEventListener('pointerup',()=>dragging=false);canvas.addEventListener('pointercancel',()=>dragging=false);function setFromPointer(e){const r=canvas.getBoundingClientRect();state.playerY=Math.max(.08,Math.min(.92,(e.clientY-r.top-48)/(r.height-70)));draw()}
-riskScanner.reset(state.asset);new ResizeObserver(resize).observe(canvas);resize();connect();pollRecentTrades();loadCandles();loadContext();setInterval(pollRecentTrades,3000);setInterval(loadCandles,300000);setInterval(loadContext,15000);setInterval(renderFlow,1000);setInterval(()=>{riskScanner.tick();classifier.tick()},1000);classifier.reset();animate();
+let dragging=false;let lastTap=0;canvas.addEventListener('pointerdown',e=>{if(state.paused)return;const t=performance.now(),p=pelletAt(e);if(p&&t-lastTap<500){lastTap=0;inspect(p);return}lastTap=t;dragging=true;canvas.setPointerCapture(e.pointerId);setFromPointer(e)});canvas.addEventListener('pointermove',e=>{canvas.style.cursor=pelletAt(e)?'pointer':'';if(dragging&&!state.paused)setFromPointer(e)});canvas.addEventListener('pointerup',()=>dragging=false);canvas.addEventListener('pointercancel',()=>dragging=false);function setFromPointer(e){manualInput();const r=canvas.getBoundingClientRect();state.playerY=Math.max(.08,Math.min(.92,(e.clientY-r.top-48)/(r.height-70)));draw()}
+riskScanner.reset(state.asset);new ResizeObserver(resize).observe(canvas);resize();connect();pollRecentTrades();loadCandles();loadContext();setInterval(pollRecentTrades,3000);setInterval(loadCandles,300000);setInterval(loadContext,15000);setInterval(()=>{rollLevelDay();renderFlow()},1000);setInterval(()=>{riskScanner.tick();classifier.tick()},1000);classifier.reset();animate();
