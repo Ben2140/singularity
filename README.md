@@ -18,7 +18,7 @@ Open `arcade/` from the dashboard to play the event-dodging game. Choose BTC, ET
 
 The arcade queues up to 100 addresses from public perpetual trades, prioritizes larger trades, and requests at most one account snapshot per second. Recent snapshots are rechecked against incoming prices for up to 30 seconds; a position of any size within 2% of its estimated liquidation price becomes an amber risk obstacle and imminent alert only when that price is within 0.5% of a current key level. This is a partial sample, not market-wide coverage or a confirmed liquidation; account snapshots can become stale, the live reference may be the mid rather than mark, and liquidation prices can change with account conditions.
 
-Obstacles use their execution price or estimated liquidation price for their vertical position. Double-tap an obstacle with a wallet to inspect its positions; gameplay pauses while the position card is open. Arcade levels use UTC perp candles and observed current-day trades: previous day is yesterday, Monday high and weekly open come from the current week's Monday, and weekend levels cover Saturday and Sunday.
+The character stays in the middle while live-event obstacles approach randomly from either side at randomized heights. Their height is for gameplay and does not represent their execution or liquidation price. Double-tap an obstacle with a wallet to inspect its positions; gameplay pauses while the position card is open. Arcade levels use UTC perp candles and observed current-day trades: previous day is yesterday, Monday high and weekly open come from the current week's Monday, and weekend levels cover Saturday and Sunday.
 
 ### Position events (arcade)
 
