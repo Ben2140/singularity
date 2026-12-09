@@ -26,6 +26,11 @@ function fromOrderSide(side) {
   return normalized === 'buy' ? 'SHORT' : normalized === 'sell' ? 'LONG' : null;
 }
 
+function fromPositionSide(side) {
+  const normalized = String(side || '').toLowerCase();
+  return normalized === 'buy' ? 'LONG' : normalized === 'sell' ? 'SHORT' : null;
+}
+
 function assetFromSymbol(symbol) {
   const normalized = String(symbol || '').toUpperCase();
   return Object.keys(ASSETS).find((coin) => normalized === ASSETS[coin].bybit || normalized === `${coin}-USDT-SWAP`) || null;
@@ -39,7 +44,7 @@ function parseLiquidationMessage(exchange, message, selectedAsset) {
   if (exchange === 'Bybit' && payload.topic === `allLiquidation.${ASSETS[selectedAsset].bybit}`) {
     const records = Array.isArray(payload.data) ? payload.data : [payload.data];
     events = records.map((item) => event(
-      exchange, selectedAsset, fromOrderSide(item?.S), item?.p, item?.v, item?.T,
+      exchange, selectedAsset, fromPositionSide(item?.S), item?.p, item?.v, item?.T,
       number(item?.p) * number(item?.v)
     ));
   } else if (exchange === 'Binance') {
@@ -67,9 +72,7 @@ function parseLiquidationMessage(exchange, message, selectedAsset) {
     const records = Array.isArray(data) ? data : data ? [data] : [];
     events = records.map((item) => {
       const coin = assetFromSymbol(item?.symbol);
-      const side = String(item?.side || '').toLowerCase() === 'buy'
-        ? 'LONG'
-        : String(item?.side || '').toLowerCase() === 'sell' ? 'SHORT' : null;
+      const side = fromPositionSide(item?.side);
       const price = number(item?.price);
       const notional = number(item?.amount);
       const quantity = price > 0 ? notional / price : 0;
@@ -113,7 +116,7 @@ function createExchangeLiquidationFeeds({ onEvent, onStatus, WebSocketCtor = Web
       pong: () => 'pong'
     };
     return {
-      url: 'wss://ws.bitget.com/v2/ws/public',
+      url: 'wss://ws.bitget.com/v3/ws/public',
       subscribe: (ws) => ws.send(JSON.stringify({ op: 'subscribe', args: [{ instType: 'usdt-futures', topic: 'liquidation' }] })),
       heartbeat: () => 'ping',
       isPong: (data) => data === 'pong',
@@ -146,7 +149,7 @@ function createExchangeLiquidationFeeds({ onEvent, onStatus, WebSocketCtor = Web
       socket.addEventListener('open', () => {
         if (stopped || current !== generation || entries.get(source) !== entry) return;
         retries.set(source, 0);
-        status[source] = 'LIVE';
+        status[source] = config.subscribe ? 'SUBSCRIBING' : 'LIVE';
         if (config.subscribe) config.subscribe(socket, asset);
         if (config.heartbeat()) {
           entry.heartbeat = setIntervalFn(() => {
@@ -162,6 +165,17 @@ function createExchangeLiquidationFeeds({ onEvent, onStatus, WebSocketCtor = Web
         try { payload = JSON.parse(message.data); }
         catch (error) {
           console.warn(`Could not parse ${source} liquidation message`, error);
+          return;
+        }
+        if (payload.event === 'error' || (payload.op === 'subscribe' && payload.success === false)) {
+          status[source] = 'SUBSCRIPTION FAILED';
+          console.warn(`${source} liquidation subscription failed`, payload);
+          report();
+          return;
+        }
+        if (payload.event === 'subscribe' || (payload.op === 'subscribe' && payload.success === true)) {
+          status[source] = 'LIVE';
+          report();
           return;
         }
         for (const liquidation of parseLiquidationMessage(source, payload, asset)) {
