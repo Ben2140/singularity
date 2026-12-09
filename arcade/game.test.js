@@ -89,4 +89,11 @@ test('live trades drive the selected character without replaying or duplicating 
   releaseBtcCandles(response([{ t: Date.now(), o: '100', h: '999', l: '90' }]));
   await new Promise(setImmediate);
   assert.equal(element('#daily-high').textContent, '$210.00');
+  vm.runInContext("state.items = [{ x: 24.4, y: 48.5, user: '0x" + 'a'.repeat(40) + "', label: 'X', points: 3 }]; inspect(state.items[0])", context);
+  assert.equal(vm.runInContext('state.paused', context), true);
+  const before = element('#score').textContent;
+  vm.runInContext('animate(2000)', context);
+  assert.equal(element('#score').textContent, before);
+  vm.runInContext('setPaused(false)', context);
+  assert.equal(vm.runInContext('state.paused', context), false);
 });

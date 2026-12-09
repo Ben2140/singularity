@@ -8,10 +8,10 @@
   <title>Wickbreaker — Bull / Bear Run</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
   <script src="risk.js?v=1" defer></script>
   <script src="events.js?v=1" defer></script>
-  <script src="game.js?v=6" defer></script>
+  <script src="game.js?v=7" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -19,7 +19,7 @@
     <section class="intro" id="top"><div><p class="eyebrow">LIVE MARKET. ARCADE REFLEXES.</p><h1>Bull / Bear <span>Run</span></h1></div><p>Guide your bull or bear through live market prints.<br><b>Watch the levels. Swallow the tape.</b><br><a class="dashboard-link" href="../">← PERP WATCH DASHBOARD</a></p></section>
     <section class="game-card" aria-label="Live market arcade">
       <div class="game-toolbar"><div class="asset-picker" aria-label="Select market"><button class="asset active" data-asset="BTC" aria-pressed="true">BTC</button><button class="asset" data-asset="ETH" aria-pressed="false">ETH</button><button class="asset" data-asset="SOL" aria-pressed="false">SOL</button></div><div class="price-block"><b id="market-price">—</b><small>MID / MARK</small></div><div class="legend"><span><i></i>DAILY LEVELS</span><span><i class="weekend"></i>WEEKEND LEVELS</span></div></div>
-      <div class="arena-wrap"><canvas id="arena" aria-label="Bull or bear catching classified perp liquidation, risk and position events"></canvas><div class="game-hud"><span id="round-label">SELECT A SIDE</span><span><b id="score">0000</b> POINTS</span><span><b id="prints">0</b> LIVE PRINTS</span></div><div class="arena-message" id="arena-message">Choose a character. Catch liquidations (10), imminent-risk alerts (5), and position opens/closes (2–3). Click a pellet to inspect its wallet.</div></div>
+      <div class="arena-wrap"><canvas id="arena" aria-label="Bull or bear catching classified perp liquidation, risk and position events"></canvas><div class="game-hud"><span id="round-label">SELECT A SIDE</span><span><b id="score">0000</b> POINTS</span><span><b id="prints">0</b> LIVE PRINTS</span></div><div id="position-card" class="position-card" role="dialog" aria-live="polite" hidden></div><div class="arena-message" id="arena-message">Choose a character. Catch liquidations (10), imminent-risk alerts (5), and position opens/closes (2–3). Click a pellet to pause and check that wallet's positions.</div></div>
       <div class="controls-row"><div class="bias-picker"><button class="bias bull" data-bias="bull" aria-pressed="false">🐂 &nbsp;BULL</button><button class="bias bear" data-bias="bear" aria-pressed="false">🐻 &nbsp;BEAR</button></div><p><kbd>↑</kbd><kbd>↓</kbd> MOVE &nbsp;·&nbsp; DRAG OR TAP ON MOBILE</p><div class="touch-controls"><button data-move="up" aria-label="Move up">▲</button><button data-move="down" aria-label="Move down">▼</button></div></div>
     </section>
     <section class="risk-panel" aria-labelledby="risk-title">
