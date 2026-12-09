@@ -18,7 +18,7 @@ Open `arcade/` from the dashboard to play the trade-catching game. Choose BTC, E
 
 The arcade samples up to 12 addresses from public perpetual trades and requests at most one account snapshot every five seconds. A position within 2% of its estimated liquidation price becomes an amber five-point risk pellet. This is a partial sample, not market-wide coverage or a confirmed liquidation; the account snapshot and mark can become stale, and liquidation prices can change with account conditions.
 
-After 10 seconds without movement, the selected character follows the live price line; if no character is selected, the bull is chosen. Moving takes over immediately. Autoplay pauses when the position card is open and stops following if the price is stale. Arcade levels use UTC perp candles and observed current-day trades; weekend levels cover Saturday and Sunday, not the entire week.
+After 10 seconds without movement, the selected character smoothly chases the nearest approaching pellet or follows the live price when there are none; if no character is selected, the bull is chosen. Pellets use their execution price or estimated liquidation price for their vertical position. Moving takes over immediately. Autoplay pauses when the position card is open and stops following if the price is stale. Arcade levels use UTC perp candles and observed current-day trades: previous day is yesterday, Monday high and weekly open come from the current week's Monday, and weekend levels cover Saturday and Sunday.
 
 ### Position events (arcade)
 

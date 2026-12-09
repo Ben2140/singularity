@@ -81,6 +81,7 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.equal(element('#score').textContent, '0001');
   vm.runInContext('state.items = [{ x: 24.4, y: 48.5, risk: true }]; animate(1100)', context);
   assert.equal(element('#score').textContent, '0006');
+  assert.equal(vm.runInContext('state.bursts.length', context), 2, 'caught pellets create explosions');
 
   eth.handlers.click();
   await new Promise(setImmediate);
@@ -89,15 +90,17 @@ test('live trades drive the selected character without replaying or duplicating 
   releaseBtcCandles(response([{ t: Date.now(), o: '100', h: '999', l: '90' }]));
   await new Promise(setImmediate);
   assert.equal(element('#daily-high').textContent, '$210.00');
-  vm.runInContext("state.items = [{ x: 24.4, y: 48.5, user: '0x" + 'a'.repeat(40) + "', label: 'X', points: 3 }]; inspect(state.items[0])", context);
+  vm.runInContext("state.bursts = [{life: .3}]; state.items = [{ x: 24.4, y: 48.5, user: '0x" + 'a'.repeat(40) + "', label: 'X', points: 3 }]; inspect(state.items[0])", context);
   assert.equal(vm.runInContext('state.paused', context), true);
   const before = element('#score').textContent;
+  const burstLife = vm.runInContext('state.bursts[0].life', context);
   vm.runInContext('animate(2000)', context);
   assert.equal(element('#score').textContent, before);
+  assert.equal(vm.runInContext('state.bursts[0].life', context), burstLife, 'explosions pause during wallet inspection');
   vm.runInContext('setPaused(false)', context);
   assert.equal(vm.runInContext('state.paused', context), false);
 
-  vm.runInContext('state.price = 200; state.priceAt = Date.now(); state.levels = { dh: 220, dl: 180 }; state.lastInput = Date.now() - 10001; updateAutoplay()', context);
+  vm.runInContext('state.items = []; state.price = 200; state.priceAt = Date.now(); state.levels = { dh: 220, dl: 180 }; state.lastInput = Date.now() - 10001; updateAutoplay()', context);
   assert.equal(vm.runInContext('state.auto', context), true);
   assert.equal(vm.runInContext('state.playerY', context), 0.5);
   vm.runInContext('move(-1)', context);
@@ -108,6 +111,10 @@ test('live trades drive the selected character without replaying or duplicating 
   vm.runInContext("state.bias = ''; state.priceAt = Date.now(); updateAutoplay()", context);
   assert.equal(vm.runInContext('state.bias', context), 'bull');
   assert.equal(vm.runInContext('state.auto', context), true);
+  vm.runInContext('state.height = 470; state.width = 800; state.playerY = .5; state.items = [{x: 400, price: 220}]; placePellets(); updateAutoplay(.05)', context);
+  assert.ok(vm.runInContext('state.playerY', context) < .5, 'autoplay moves toward the approaching pellet');
+  assert.ok(vm.runInContext('state.playerY', context) > .4, 'autoplay moves smoothly rather than teleporting');
+  vm.runInContext('state.items = []; state.width = state.height = 0', context);
 
   vm.runInContext(`
     const RealDate = Date;
@@ -143,4 +150,17 @@ test('live trades drive the selected character without replaying or duplicating 
   vm.runInContext(`clock = Date.parse('2026-12-12T00:00:00Z'); rollLevelDay()`, context);
   assert.equal(element('#daily-high').textContent, '—');
   assert.equal(element('#weekend-high').textContent, '—', 'the prior weekend is cleared at the next Saturday UTC');
+  vm.runInContext(`clock = Date.parse('2026-12-09T12:00:00Z'); state.liveExtremes.clear(); buildLevels([
+    {t: Date.parse('2026-12-07T00:00:00Z'), o: 46400, h: 48750, l: 46000},
+    {t: Date.parse('2026-12-08T00:00:00Z'), o: 47600, h: 48150, l: 47000},
+    {t: Date.parse('2026-12-09T00:00:00Z'), o: 47300, h: 47900, l: 46800}
+  ])`, context);
+  assert.equal(element('#monday-high').textContent, '$48,750');
+  assert.equal(element('#previous-high').textContent, '$48,150');
+  assert.equal(element('#daily-open').textContent, '$47,300');
+  assert.equal(element('#daily-low').textContent, '$46,800');
+  assert.equal(element('#weekly-open').textContent, '$46,400');
+  vm.runInContext(`clock = Date.parse('2026-12-14T00:00:00Z'); rollLevelDay()`, context);
+  assert.equal(element('#monday-high').textContent, '—');
+  assert.equal(element('#weekly-open').textContent, '—');
 });
