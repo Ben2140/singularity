@@ -5,6 +5,15 @@ const state={asset:'BTC',generation:0,liveSince:Date.now()-5000,price:0,lastMidA
 const money=n=>n>=1000?'$'+n.toLocaleString('en-US',{maximumFractionDigits:0}):'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
 const qty=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:4});
 async function post(payload){const r=await fetch(INFO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()}
+const riskScanner=createRiskScanner({
+ fetchState:user=>post({type:'clearinghouseState',user}),
+ onStatus:text=>{$('#risk-status').textContent=text},
+ onAlert:alert=>{
+  if(!state.bias)return;
+  state.items.push({x:state.width+25,y:55+Math.random()*Math.max(80,state.height-110),side:alert.side,notional:alert.notional,price:alert.liquidationPrice,risk:true});
+  state.items=state.items.slice(-100);
+ }
+});
 function price(p){if(Number.isFinite(p)&&p>0){state.price=p;$('#market-price').textContent=money(p);draw()}}
 function setStatus(text,live=false){$('#connection').textContent=text;$('#status-dot').classList.toggle('live',live)}
 function setLevelValues(){for(const[id,key]of[['daily-high','dh'],['daily-open','dO'],['daily-low','dl'],['weekend-high','wh'],['weekend-open','wO'],['weekend-low','wl']])$('#'+id).textContent=state.levels[key]?money(state.levels[key]):'—'}
@@ -28,6 +37,7 @@ async function loadContext(){
   const oi=Number(contexts[i].openInterest);
   $('#open-interest').textContent=Number.isFinite(oi)?qty(oi):'Unavailable';
   $('#oi-unit').textContent=`${asset} contracts`;
+  riskScanner.setMark(Number(contexts[i].markPx));
   if(Date.now()-state.lastMidAt>15000)price(Number(contexts[i].markPx));
  }catch(error){if(generation!==state.generation)return;$('#open-interest').textContent='Unavailable';console.warn('Hyperliquid market context unavailable',error)}
 }
@@ -40,6 +50,7 @@ function receiveTrades(data,source){
   if(!t||t.coin!==state.asset||!['B','A'].includes(t.side))continue;
   const px=Number(t.px),sz=Number(t.sz),time=Number(t.time??t.ts);
   if(!Number.isFinite(px)||!Number.isFinite(sz)||!(px>0&&sz>0)||!Number.isFinite(time)||time<Math.max(state.liveSince,Date.now()-15000))continue;
+  riskScanner.addUsers(t.users);
   const id=tradeId(t);if(state.seen.has(id))continue;
   state.seen.add(id);state.seenOrder.push(id);if(state.seenOrder.length>10000)state.seen.delete(state.seenOrder.shift());
   const side=t.side==='B'?'B':'S',trade={side,price:px,size:sz,notional:px*sz,time};
@@ -97,18 +108,19 @@ function draw(){const w=state.width,h=state.height;if(!w||!h)return;ctx.clearRec
  const groups=[];for(const level of raw){let group=groups.at(-1);if(!group||Math.abs(level.y-group.center)>11){group={center:level.y,levels:[]};groups.push(group)}group.levels.push(level);group.center=group.levels.reduce((sum,item)=>sum+item.y,0)/group.levels.length}
  for(const group of groups){const thick=Math.min(5,1.5+group.levels.length*1.25);ctx.strokeStyle=group.levels.length>1?'#fff':'#ffffff77';ctx.lineWidth=thick;ctx.setLineDash(group.levels.some(l=>l.key[0]==='w')?[5,4]:[]);ctx.beginPath();ctx.moveTo(pad.l,group.center);ctx.lineTo(w-pad.r,group.center);ctx.stroke();ctx.setLineDash([]);group.levels.forEach((level,index)=>{const labelY=group.center+(index%2===0?-8:12),font=compact?7:8;ctx.font=`500 ${font}px "DM Mono", monospace`;const text=level.label,textW=ctx.measureText(text).width,edgePad=4;const slotLeft=pad.l+index*(cw/group.levels.length),slotRight=pad.l+(index+1)*(cw/group.levels.length);let x=Math.max(slotLeft+edgePad,Math.min(slotRight-textW-edgePad,slotLeft+(slotRight-slotLeft-textW)/2));if(textW+edgePad*2>slotRight-slotLeft)x=index%2===0?pad.l+edgePad:w-pad.r-textW-edgePad;ctx.fillStyle='#07100fdd';ctx.fillRect(x-3,labelY-font+1,textW+6,font+3);ctx.fillStyle=level.color;ctx.fillText(text,x,labelY);})}
  if(state.price){const yy=y(state.price);ctx.setLineDash([3,5]);ctx.strokeStyle='#eff6ee88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#eef5ef';ctx.font='10px "DM Mono", monospace';ctx.fillText(money(state.price),pad.l+3,Math.max(pad.t+12,yy-6))}
- const px=pad.l+Math.min(cw*.16,72),py=pad.t+state.playerY*ch;drawCharacter(px,py,performance.now());for(const item of state.items){ctx.save();ctx.fillStyle=item.side==='B'?'#63e6be':'#ff858a';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=8;ctx.beginPath();ctx.arc(item.x,item.y,5+Math.min(5,Math.log10(item.notional+1)),0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.font=`${compact?7:8}px "DM Mono", monospace`;ctx.fillText(`${item.side==='B'?'BUY':'SELL'} ${money(item.notional)}`,item.x+9,item.y+3);ctx.restore()}if(!state.items.length){ctx.fillStyle='#718078';ctx.font='10px "DM Mono", monospace';ctx.fillText(state.bias?'Waiting for real trade prints…':'Choose Bull or Bear to guide the character',pad.l+10,h-pad.b-12)}}
-function animate(now){const dt=state.lastFrame?Math.min((now-state.lastFrame)/1000,.05):0;state.lastFrame=now;const padL=18,labelWidth=state.width<500?62:82,cw=Math.max(40,state.width-padL-labelWidth),playerX=padL+Math.min(cw*.16,72),playerY=48+state.playerY*Math.max(1,state.height-70);for(const item of state.items){item.x-=250*dt;if(state.bias&&item.x<=playerX+24&&item.x>=playerX-25&&Math.abs(item.y-playerY)<34){state.score++;$('#score').textContent=String(state.score).padStart(4,'0');state.mouthUntil=now+300;item.caught=true}else if(item.x<playerX-45){item.missed=true}}state.items=state.items.filter(i=>!i.missed&&!i.caught&&i.x>-150);draw();state.raf=requestAnimationFrame(animate)}
-function chooseBias(b){state.bias=b;document.querySelectorAll('.bias').forEach(button=>{const selected=button.dataset.bias===b;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected))});$('#round-label').textContent=b==='bull'?'BULL · CATCHING LIVE PRINTS':'BEAR · CATCHING LIVE PRINTS';$('#arena-message').textContent='These are real trade prints, not positions or liquidation events. Move into the pellets to catch them.';draw()}
+ const px=pad.l+Math.min(cw*.16,72),py=pad.t+state.playerY*ch;drawCharacter(px,py,performance.now());for(const item of state.items){ctx.save();ctx.fillStyle=item.risk?'#f4c96b':item.side==='B'?'#63e6be':'#ff858a';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=8;ctx.beginPath();ctx.arc(item.x,item.y,5+Math.min(5,Math.log10(item.notional+1)),0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.font=`${compact?7:8}px "DM Mono", monospace`;ctx.fillText(`${item.risk?`RISK ${item.side}`:item.side==='B'?'BUY':'SELL'} ${money(item.notional)}`,item.x+9,item.y+3);ctx.restore()}if(!state.items.length){ctx.fillStyle='#718078';ctx.font='10px "DM Mono", monospace';ctx.fillText(state.bias?'Waiting for real trade prints…':'Choose Bull or Bear to guide the character',pad.l+10,h-pad.b-12)}}
+function animate(now){const dt=state.lastFrame?Math.min((now-state.lastFrame)/1000,.05):0;state.lastFrame=now;const padL=18,labelWidth=state.width<500?62:82,cw=Math.max(40,state.width-padL-labelWidth),playerX=padL+Math.min(cw*.16,72),playerY=48+state.playerY*Math.max(1,state.height-70);for(const item of state.items){item.x-=250*dt;if(state.bias&&item.x<=playerX+24&&item.x>=playerX-25&&Math.abs(item.y-playerY)<34){state.score+=item.risk?5:1;$('#score').textContent=String(state.score).padStart(4,'0');state.mouthUntil=now+300;item.caught=true}else if(item.x<playerX-45){item.missed=true}}state.items=state.items.filter(i=>!i.missed&&!i.caught&&i.x>-150);draw();state.raf=requestAnimationFrame(animate)}
+function chooseBias(b){state.bias=b;document.querySelectorAll('.bias').forEach(button=>{const selected=button.dataset.bias===b;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected))});$('#round-label').textContent=b==='bull'?'BULL · CATCHING LIVE PRINTS':'BEAR · CATCHING LIVE PRINTS';$('#arena-message').textContent='Amber: sampled risk (+5). Trade prints: +1. Neither proves a liquidation.';draw()}
 function move(dir){state.playerY=Math.max(.08,Math.min(.92,state.playerY+dir*.08));draw()}
 document.querySelectorAll('.asset').forEach(button=>button.addEventListener('click',()=>{
  if(button.dataset.asset===state.asset)return;
  document.querySelectorAll('.asset').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button))});
  state.asset=button.dataset.asset;state.generation++;state.liveSince=Date.now()-5000;
+ riskScanner.reset(state.asset);
  state.items=[];state.trades=[];state.seen.clear();state.seenOrder=[];
  state.price=0;state.lastMidAt=0;state.levels={};state.lastTradeAt=0;state.lastWsTradeAt=0;state.feedSource='WAITING';state.score=0;state.printCount=0;
  $('#market-price').textContent='—';$('#open-interest').textContent='—';$('#updated').textContent='Loading candles';
  $('#score').textContent='0000';$('#prints').textContent='0';$('#flow-updated').textContent='Waiting for trades';
  setLevelValues();renderFeed();renderFlow();connect();pollRecentTrades();loadCandles();loadContext();
 }));document.querySelectorAll('.bias').forEach(button=>button.addEventListener('click',()=>chooseBias(button.dataset.bias)));document.addEventListener('keydown',e=>{if(['ArrowUp','w','W'].includes(e.key)){e.preventDefault();move(-1)}if(['ArrowDown','s','S'].includes(e.key)){e.preventDefault();move(1)}});document.querySelectorAll('[data-move]').forEach(button=>button.addEventListener('pointerdown',e=>{e.preventDefault();move(button.dataset.move==='up'?-1:1)}));let dragging=false;canvas.addEventListener('pointerdown',e=>{dragging=true;canvas.setPointerCapture(e.pointerId);setFromPointer(e)});canvas.addEventListener('pointermove',e=>{if(dragging)setFromPointer(e)});canvas.addEventListener('pointerup',()=>dragging=false);canvas.addEventListener('pointercancel',()=>dragging=false);function setFromPointer(e){const r=canvas.getBoundingClientRect();state.playerY=Math.max(.08,Math.min(.92,(e.clientY-r.top-48)/(r.height-70)));draw()}
-new ResizeObserver(resize).observe(canvas);resize();connect();pollRecentTrades();loadCandles();loadContext();setInterval(pollRecentTrades,3000);setInterval(loadCandles,300000);setInterval(loadContext,15000);setInterval(renderFlow,1000);animate();
+riskScanner.reset(state.asset);new ResizeObserver(resize).observe(canvas);resize();connect();pollRecentTrades();loadCandles();loadContext();setInterval(pollRecentTrades,3000);setInterval(loadCandles,300000);setInterval(loadContext,15000);setInterval(renderFlow,1000);setInterval(()=>riskScanner.tick(),1000);animate();
