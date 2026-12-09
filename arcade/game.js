@@ -2,7 +2,7 @@
 const INFO='https://api.hyperliquid.xyz/info',WS='wss://api.hyperliquid.xyz/ws';
 const $=s=>document.querySelector(s),canvas=$('#arena'),ctx=canvas.getContext('2d');
 const DAY=86400000,IDLE_MS=10000;
-const state={asset:'BTC',generation:0,liveSince:Date.now()-5000,price:0,priceAt:0,lastMidAt:0,levels:{},levelDay:Math.floor(Date.now()/DAY)*DAY,liveExtremes:new Map(),socket:null,pingTimer:null,pollGeneration:null,bias:'',playerY:.5,lastInput:Date.now(),auto:false,width:0,height:0,score:0,printCount:0,items:[],trades:[],mouthUntil:0,raf:0,retry:0,lastTradeAt:0,lastWsTradeAt:0,seen:new Set(),seenOrder:[],lastFrame:0,feedSource:'WAITING',paused:false,inspectToken:0};
+const state={asset:'BTC',generation:0,liveSince:Date.now()-5000,price:0,priceAt:0,lastMidAt:0,levels:{},levelDay:Math.floor(Date.now()/DAY)*DAY,liveExtremes:new Map(),socket:null,pingTimer:null,pollGeneration:null,bias:'',playerY:.5,lastInput:Date.now(),auto:false,width:0,height:0,score:0,printCount:0,items:[],bursts:[],trades:[],mouthUntil:0,raf:0,retry:0,lastTradeAt:0,lastWsTradeAt:0,seen:new Set(),seenOrder:[],lastFrame:0,feedSource:'WAITING',paused:false,inspectToken:0};
 const money=n=>n>=1000?'$'+n.toLocaleString('en-US',{maximumFractionDigits:2}):'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
 const qty=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:4});
 async function post(payload){const r=await fetch(INFO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()}
@@ -11,29 +11,30 @@ const riskScanner=createRiskScanner({
  onStatus:text=>{$('#risk-status').textContent=text},
  onAlert:alert=>{
   addFeed({kind:'RISK',label:`IMMINENT ${alert.side}`,notional:alert.notional,price:alert.liquidationPrice,user:alert.user});
-  spawn({user:alert.user,risk:true,kind:'RISK',label:`IMMINENT ${alert.side}`,notional:alert.notional,points:5});
+  spawn({user:alert.user,risk:true,kind:'RISK',label:`IMMINENT ${alert.side}`,notional:alert.notional,points:5,price:alert.liquidationPrice});
  }
 });
 const COLORS={LIQUIDATION:'#ff5a67',RISK:'#f4c96b',PROFIT:'#63e6be',LOSS:'#ff9f6b',OPEN:'#8fb8ff',CLOSE:'#c4cdc8'};
-function spawn(item){if(!state.bias)return;state.items.push({x:state.width+25,y:55+Math.random()*Math.max(80,state.height-110),...item});state.items=state.items.slice(-100);const live=[...state.items];if(live.length>5){const[low]=live.sort((a,b)=>(a.points||0)-(b.points||0)||a.notional-b.notional);state.items=state.items.filter(i=>i!==low)}}
+function spawn(item){if(!state.bias||!Number.isFinite(item.price)||item.price<=0)return;state.items.push({x:state.width+25,y:state.height/2,...item});state.items=state.items.slice(-100);const live=[...state.items];if(live.length>5){const[low]=live.sort((a,b)=>(a.points||0)-(b.points||0)||a.notional-b.notional);state.items=state.items.filter(i=>i!==low)}}
 function addFeed(e){const feed=$('#event-feed');if(feed.querySelector('.empty'))feed.innerHTML='';const row=document.createElement(e.user?'a':'div');row.className='ev '+e.kind.toLowerCase();if(e.user){row.href='https://hyperdash.info/trader/'+e.user;row.target='_blank';row.rel='noopener noreferrer';row.title='Open this wallet\'s positions'}for(const[cls,text]of[['tag',e.label],['size',money(e.notional)],['px',e.price?'@ '+money(e.price):''],['wallet',e.user?e.user.slice(0,6)+'…'+e.user.slice(-4)+' ↗':''],['when',new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})]]){const c=document.createElement('span');c.className=cls;c.textContent=text;row.append(c)}feed.prepend(row);while(feed.children.length>20)feed.lastChild.remove()}
 const classifier=createEventClassifier({
  fetchFills:user=>post({type:'userFills',user}),
  onStatus:text=>{$('#event-status').textContent=text},
- onEvent:event=>{addFeed(event);spawn({user:event.user,event:true,kind:event.kind,label:event.label,notional:event.notional,points:event.points})}
+ onEvent:event=>{addFeed(event);spawn({user:event.user,event:true,kind:event.kind,label:event.label,notional:event.notional,points:event.points,price:event.price})}
 });
 function price(p){if(Number.isFinite(p)&&p>0){state.price=p;state.priceAt=Date.now();$('#market-price').textContent=money(p);draw()}}
 function setStatus(text,live=false){$('#connection').textContent=text;$('#status-dot').classList.toggle('live',live)}
-function setLevelValues(){for(const[id,key]of[['daily-high','dh'],['daily-open','dO'],['daily-low','dl'],['weekend-high','wh'],['weekend-open','wO'],['weekend-low','wl']])$('#'+id).textContent=state.levels[key]?money(state.levels[key]):'—'}
+function setLevelValues(){for(const[id,key]of[['daily-high','dh'],['daily-open','dO'],['daily-low','dl'],['previous-high','ph'],['monday-high','mh'],['weekly-open','wo'],['weekend-high','wh'],['weekend-open','wO'],['weekend-low','wl']])$('#'+id).textContent=state.levels[key]?money(state.levels[key]):'—'}
 function weekendStart(today){const day=new Date(today).getUTCDay();return today-((day+1)%7)*DAY}
+function weekStart(today){return today-((new Date(today).getUTCDay()+6)%7)*DAY}
 function buildLevels(candles){
  const today=Math.floor(Date.now()/DAY)*DAY,saturday=weekendStart(today);
  const valid=candles.filter(c=>Number.isFinite(c.t)&&c.t%DAY===0&&c.t<=today&&[c.o,c.h,c.l].every(v=>Number.isFinite(v)&&v>0)&&c.h>=c.l).sort((a,b)=>a.t-b.t);
  const adjusted=valid.map(c=>{const live=state.liveExtremes.get(c.t);return live?{...c,h:Math.max(c.h,live.high),l:Math.min(c.l,live.low)}:c});
- const daily=adjusted.find(c=>c.t===today),weekend=adjusted.filter(c=>c.t>=saturday&&c.t<saturday+2*DAY);
+ const daily=adjusted.find(c=>c.t===today),previous=adjusted.find(c=>c.t===today-DAY),monday=adjusted.find(c=>c.t===weekStart(today)),weekend=adjusted.filter(c=>c.t>=saturday&&c.t<saturday+2*DAY);
  const completeWeekend=weekend.some(c=>c.t===saturday)&&(today===saturday||weekend.some(c=>c.t===saturday+DAY));
  state.levelDay=today;
- state.levels={dh:daily?.h,dO:daily?.o,dl:daily?.l,wh:completeWeekend?Math.max(...weekend.map(c=>c.h)):undefined,wO:weekend.find(c=>c.t===saturday)?.o,wl:completeWeekend?Math.min(...weekend.map(c=>c.l)):undefined};
+ state.levels={dh:daily?.h,dO:daily?.o,dl:daily?.l,ph:previous?.h,mh:monday?.h,wo:monday?.o,wh:completeWeekend?Math.max(...weekend.map(c=>c.h)):undefined,wO:weekend.find(c=>c.t===saturday)?.o,wl:completeWeekend?Math.min(...weekend.map(c=>c.l)):undefined};
  setLevelValues();draw()
 }
 function updateTradeLevels(px,time){
@@ -44,6 +45,7 @@ function updateTradeLevels(px,time){
  if(state.levelDay!==today){rollLevelDay();return}
  if(Number.isFinite(state.levels.dh))state.levels.dh=Math.max(state.levels.dh,px);
  if(Number.isFinite(state.levels.dl))state.levels.dl=Math.min(state.levels.dl,px);
+ if(day===weekStart(today)&&Number.isFinite(state.levels.mh))state.levels.mh=Math.max(state.levels.mh,px);
  if(day===weekendStart(today)||day===weekendStart(today)+DAY){
   if(Number.isFinite(state.levels.wh))state.levels.wh=Math.max(state.levels.wh,px);
   if(Number.isFinite(state.levels.wl))state.levels.wl=Math.min(state.levels.wl,px)
@@ -53,9 +55,10 @@ function updateTradeLevels(px,time){
 function rollLevelDay(){
  const today=Math.floor(Date.now()/DAY)*DAY;
  if(state.levelDay===today)return;
- state.levelDay=today;state.levels.dh=state.levels.dO=state.levels.dl=undefined;
+ state.levelDay=today;state.levels.dh=state.levels.dO=state.levels.dl=state.levels.ph=undefined;
+ if(today===weekStart(today))state.levels.mh=state.levels.wo=undefined;
  if(new Date(today).getUTCDay()===6)state.levels.wh=state.levels.wO=state.levels.wl=undefined;
- for(const day of state.liveExtremes.keys())if(day<weekendStart(today))state.liveExtremes.delete(day);
+ for(const day of state.liveExtremes.keys())if(day<Math.min(weekendStart(today),today-DAY,weekStart(today)))state.liveExtremes.delete(day);
  setLevelValues();loadCandles()
 }
 async function loadCandles(){
@@ -65,7 +68,7 @@ async function loadCandles(){
   if(!Array.isArray(data)||!data.length)throw Error('No candles');
   buildLevels(data.map(c=>({t:+c.t,o:+c.o,h:+c.h,l:+c.l,c:+c.c})));
   $('#updated').textContent='UPDATED '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
-  $('#data-note').textContent='Daily and most recent weekend levels use UTC Hyperliquid perp candles, updated with observed current-day trades. Weekend means Saturday and Sunday, not the full week.';
+  $('#data-note').textContent='UTC Hyperliquid perp candles: previous day is yesterday; Monday high and weekly open come from the current week’s Monday. Weekend is Saturday and Sunday. Current-day highs and lows include observed live trades.';
  }catch(e){if(generation!==state.generation)return;$('#updated').textContent='CANDLE DATA UNAVAILABLE';$('#data-note').textContent=`Could not load live levels (${e.message}).`}
 }
 async function loadContext(){
@@ -138,9 +141,10 @@ function connect(){
 }
 function resize(){const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);state.width=r.width;state.height=r.height;draw()}
 function getRange(){const vals=[state.price,...Object.values(state.levels).filter(Number.isFinite),...state.items.map(i=>i.price)].filter(n=>n>0);if(!vals.length)return[0,100];let low=Math.min(...vals),high=Math.max(...vals);if(high===low){low*=.99;high*=1.01}const pad=(high-low)*.15;return[low-pad,high+pad]}
+function placePellets(){const[lo,hi]=getRange(),height=Math.max(1,state.height-70);for(const item of state.items)if(Number.isFinite(item.price))item.y=48+(hi-item.price)/(hi-lo)*height}
 function drawCharacter(x,y,now){
  const bull=state.bias==='bull',incoming=state.items.some(i=>i.x>x+10&&i.x-x<260&&Math.abs(i.y-y)<60),open=incoming||now<state.mouthUntil;
- ctx.save();ctx.translate(x,y);ctx.lineJoin='round';ctx.lineWidth=2;
+ ctx.save();ctx.translate(x,y);ctx.scale(.72,.72);ctx.lineJoin='round';ctx.lineWidth=2;
  ctx.fillStyle=bull?'#91b94b':'#b88a61';ctx.strokeStyle=bull?'#d4e49a':'#e0cba6';
  if(bull){
   ctx.beginPath();ctx.moveTo(-15,-16);ctx.lineTo(-24,-31);ctx.lineTo(-5,-21);ctx.closePath();ctx.fill();ctx.stroke();
@@ -150,24 +154,25 @@ function drawCharacter(x,y,now){
   ctx.beginPath();ctx.arc(11,-20,7,0,Math.PI*2);ctx.fill();ctx.stroke();
  }
  ctx.beginPath();if(open){ctx.moveTo(0,0);ctx.arc(0,0,24,.4,Math.PI*2-.4);ctx.closePath()}else ctx.arc(0,0,24,0,Math.PI*2);ctx.fill();ctx.stroke();
- ctx.fillStyle='#111915';ctx.beginPath();ctx.arc(5,-11,2.5,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#111915';ctx.beginPath();ctx.arc(-5,-10,2.5,0,Math.PI*2);ctx.arc(8,-10,2.5,0,Math.PI*2);ctx.fill();
+ if(!open){ctx.strokeStyle='#111915';ctx.lineWidth=2;ctx.beginPath();ctx.arc(1,1,9,.2,Math.PI-.2);ctx.stroke()}
  ctx.restore();
 }
 function draw(){const w=state.width,h=state.height;if(!w||!h)return;ctx.clearRect(0,0,w,h);ctx.fillStyle='#091310';ctx.fillRect(0,0,w,h);const compact=w<500,labelWidth=compact?62:82,pad={l:18,r:labelWidth,t:48,b:22},cw=Math.max(40,w-pad.l-pad.r),ch=h-pad.t-pad.b,[lo,hi]=getRange(),y=p=>pad.t+(hi-p)/(hi-lo)*ch;ctx.strokeStyle='#a6f36b0d';for(let i=0;i<6;i++){const yy=pad.t+i*ch/5;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke()}
- const raw=[['dh','Daily High','#63e6be'],['dO','Daily Open','#63e6be'],['dl','Daily Low','#63e6be'],['wh','Weekend High','#f4c96b'],['wO','Weekend Open','#f4c96b'],['wl','Weekend Low','#f4c96b']].filter(([key])=>Number.isFinite(state.levels[key])&&state.levels[key]>=lo&&state.levels[key]<=hi).map(([key,label,color])=>({key,label:`${label}: ${money(state.levels[key])}`,color,y:y(state.levels[key])})).sort((a,b)=>a.y-b.y);
+ const raw=[['dh','Daily High','#63e6be'],['dO','Daily Open','#63e6be'],['dl','Daily Low','#63e6be'],['ph','Prev Day High','#63e6be'],['mh','Monday High','#f4c96b'],['wo','Weekly Open','#f4c96b'],['wh','Weekend High','#f4c96b'],['wO','Weekend Open','#f4c96b'],['wl','Weekend Low','#f4c96b']].filter(([key])=>Number.isFinite(state.levels[key])&&state.levels[key]>=lo&&state.levels[key]<=hi).map(([key,label,color])=>({key,label:`${label}: ${money(state.levels[key])}`,color,y:y(state.levels[key])})).sort((a,b)=>a.y-b.y);
  const groups=[];for(const level of raw){let group=groups.at(-1);if(!group||Math.abs(level.y-group.center)>11){group={center:level.y,levels:[]};groups.push(group)}group.levels.push(level);group.center=group.levels.reduce((sum,item)=>sum+item.y,0)/group.levels.length}
  for(const group of groups){group.levels.forEach((level,index)=>{ctx.strokeStyle='#ffffff77';ctx.lineWidth=1.5;ctx.setLineDash(level.key[0]==='w'?[5,4]:[]);ctx.beginPath();ctx.moveTo(pad.l,level.y);ctx.lineTo(w-pad.r,level.y);ctx.stroke();ctx.setLineDash([]);const labelY=group.center+(index%2===0?-8:12),font=compact?7:8;ctx.font=`500 ${font}px "DM Mono", monospace`;const text=level.label,textW=ctx.measureText(text).width,edgePad=4;const slotLeft=pad.l+index*(cw/group.levels.length),slotRight=pad.l+(index+1)*(cw/group.levels.length);let x=Math.max(slotLeft+edgePad,Math.min(slotRight-textW-edgePad,slotLeft+(slotRight-slotLeft-textW)/2));if(textW+edgePad*2>slotRight-slotLeft)x=index%2===0?pad.l+edgePad:w-pad.r-textW-edgePad;ctx.fillStyle='#07100fdd';ctx.fillRect(x-3,labelY-font+1,textW+6,font+3);ctx.fillStyle=level.color;ctx.fillText(text,x,labelY);})}
  if(state.price){const yy=y(state.price);ctx.setLineDash([3,5]);ctx.strokeStyle='#eff6ee88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#eef5ef';ctx.font='10px "DM Mono", monospace';ctx.fillText(money(state.price),pad.l+3,Math.max(pad.t+12,yy-6))}
- const px=pad.l+Math.min(cw*.16,72),py=pad.t+state.playerY*ch;drawCharacter(px,py,performance.now());for(const item of state.items){ctx.save();ctx.fillStyle=COLORS[item.kind]||'#f4c96b';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=8;ctx.beginPath();ctx.arc(item.x,item.y,5+Math.min(5,Math.log10(item.notional+1)),0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.font=`${compact?7:8}px "DM Mono", monospace`;ctx.fillText(`${item.label||'RISK'} ${money(item.notional)}`,item.x+9,item.y+3);ctx.restore()}if(!state.items.length){ctx.fillStyle='#718078';ctx.font='10px "DM Mono", monospace';ctx.fillText(state.bias?'Waiting for a liquidation, risk alert, or position event…':'Choose Bull or Bear to guide the character',pad.l+10,h-pad.b-12)}}
-function roundLabel(){ $('#round-label').textContent=state.paused?'PAUSED · POSITION CHECK':state.bias?`${state.bias.toUpperCase()} · ${state.auto?'AUTO · FOLLOWING PRICE':'MANUAL'}`:'SELECT A SIDE' }
+ const px=pad.l+Math.min(cw*.16,72),py=pad.t+state.playerY*ch;drawCharacter(px,py,performance.now());for(const item of state.items){ctx.save();ctx.fillStyle=COLORS[item.kind]||'#f4c96b';ctx.shadowColor=ctx.fillStyle;ctx.shadowBlur=8;ctx.beginPath();ctx.arc(item.x,item.y,5+Math.min(5,Math.log10(item.notional+1)),0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.font=`${compact?7:8}px "DM Mono", monospace`;ctx.fillText(`${item.label||'RISK'} ${money(item.notional)}`,item.x+9,item.y+3);ctx.restore()}for(const burst of state.bursts){ctx.save();ctx.globalAlpha=burst.life/.45;ctx.fillStyle=burst.color;for(let i=0;i<8;i++){const angle=i*Math.PI/4,distance=(.45-burst.life)*85;ctx.beginPath();ctx.arc(burst.x+Math.cos(angle)*distance,burst.y+Math.sin(angle)*distance,2.5,0,Math.PI*2);ctx.fill()}ctx.restore()}if(!state.items.length){ctx.fillStyle='#718078';ctx.font='10px "DM Mono", monospace';ctx.fillText(state.bias?'Waiting for a liquidation, risk alert, or position event…':'Choose Bull or Bear to guide the character',pad.l+10,h-pad.b-12)}}
+function roundLabel(){ $('#round-label').textContent=state.paused?'PAUSED · POSITION CHECK':state.bias?`${state.bias.toUpperCase()} · ${state.auto?'AUTO · CHASING PELLETS':'MANUAL'}`:'SELECT A SIDE' }
 function manualInput(){state.lastInput=Date.now();state.auto=false;roundLabel()}
-function updateAutoplay(){
+function updateAutoplay(dt=0){
  const active=Date.now()-state.lastInput>=IDLE_MS&&state.price>0&&Date.now()-state.priceAt<30000;
  if(active&&!state.bias)chooseBias('bull',false);
  if(state.auto!==active){state.auto=active;roundLabel()}
- if(active){const[lo,hi]=getRange();state.playerY=Math.max(0,Math.min(1,(hi-state.price)/(hi-lo)))}
+ if(active){const[lo,hi]=getRange(),height=Math.max(1,state.height-70),labelWidth=state.width<500?62:82,playerX=18+Math.min(Math.max(40,state.width-18-labelWidth)*.16,72);const target=state.items.filter(i=>i.x>=playerX-25).sort((a,b)=>a.x-b.x)[0];const desired=target?(target.y-48)/height:(hi-state.price)/(hi-lo),delta=Math.max(-180*dt/height,Math.min(180*dt/height,desired-state.playerY));state.playerY=Math.max(0,Math.min(1,state.playerY+delta))}
 }
-function animate(now){if(state.paused){state.lastFrame=now;state.raf=requestAnimationFrame(animate);return}const dt=state.lastFrame?Math.min((now-state.lastFrame)/1000,.05):0;state.lastFrame=now;updateAutoplay();const padL=18,labelWidth=state.width<500?62:82,cw=Math.max(40,state.width-padL-labelWidth),playerX=padL+Math.min(cw*.16,72),playerY=48+state.playerY*Math.max(1,state.height-70);for(const item of state.items){item.x-=110*dt;if(state.bias&&item.x<=playerX+24&&item.x>=playerX-25&&Math.abs(item.y-playerY)<34){state.score+=item.points||(item.risk?5:1);$('#score').textContent=String(state.score).padStart(4,'0');state.mouthUntil=now+300;item.caught=true}else if(item.x<playerX-45){item.missed=true}}state.items=state.items.filter(i=>!i.missed&&!i.caught&&i.x>-150);draw();state.raf=requestAnimationFrame(animate)}
+function animate(now){if(state.paused){state.lastFrame=now;state.raf=requestAnimationFrame(animate);return}const dt=state.lastFrame?Math.min((now-state.lastFrame)/1000,.05):0;state.lastFrame=now;placePellets();updateAutoplay(dt);const padL=18,labelWidth=state.width<500?62:82,cw=Math.max(40,state.width-padL-labelWidth),playerX=padL+Math.min(cw*.16,72),playerY=48+state.playerY*Math.max(1,state.height-70);for(const burst of state.bursts)burst.life-=dt;state.bursts=state.bursts.filter(b=>b.life>0);for(const item of state.items){item.x-=110*dt;if(state.bias&&item.x<=playerX+24&&item.x>=playerX-25&&Math.abs(item.y-playerY)<34){state.score+=item.points||(item.risk?5:1);$('#score').textContent=String(state.score).padStart(4,'0');state.mouthUntil=now+300;state.bursts.push({x:item.x,y:item.y,life:.45,color:COLORS[item.kind]||'#f4c96b'});item.caught=true}else if(item.x<playerX-45){item.missed=true}}state.items=state.items.filter(i=>!i.missed&&!i.caught&&i.x>-150);draw();state.raf=requestAnimationFrame(animate)}
 function chooseBias(b,manual=true){state.bias=b;if(manual)manualInput();document.querySelectorAll('.bias').forEach(button=>{const selected=button.dataset.bias===b;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected))});roundLabel();$('#arena-message').textContent='Red: liquidation (+10). Amber: sampled risk (+5). Others +2–3. Double-tap a pellet to check its wallet.';draw()}
 function move(dir){if(state.paused)return;manualInput();state.playerY=Math.max(.08,Math.min(.92,state.playerY+dir*.08));draw()}
 document.querySelectorAll('.asset').forEach(button=>button.addEventListener('click',()=>{
@@ -175,7 +180,7 @@ document.querySelectorAll('.asset').forEach(button=>button.addEventListener('cli
  document.querySelectorAll('.asset').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button))});
  state.asset=button.dataset.asset;state.generation++;state.liveSince=Date.now()-5000;
  riskScanner.reset(state.asset);classifier.reset();setPaused(false);
- state.items=[];state.trades=[];state.seen.clear();state.seenOrder=[];
+ state.items=[];state.bursts=[];state.trades=[];state.seen.clear();state.seenOrder=[];
  state.price=0;state.priceAt=0;state.lastMidAt=0;state.levels={};state.levelDay=Math.floor(Date.now()/DAY)*DAY;state.liveExtremes.clear();state.lastTradeAt=0;state.lastWsTradeAt=0;state.feedSource='WAITING';state.score=0;state.printCount=0;
  $('#market-price').textContent='—';$('#open-interest').textContent='—';$('#updated').textContent='Loading candles';
  $('#score').textContent='0000';$('#prints').textContent='0';$('#flow-updated').textContent='Waiting for trades';
