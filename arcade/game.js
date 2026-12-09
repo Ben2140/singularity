@@ -200,19 +200,29 @@ function resize(){const r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixe
 function getRange(){const vals=[state.price,...Object.values(state.levels).filter(Number.isFinite)].filter(n=>n>0);if(!vals.length)return[0,100];let low=Math.min(...vals),high=Math.max(...vals);if(high===low){low*=.99;high*=1.01}const pad=(high-low)*.15;return[low-pad,high+pad]}
 function placePellets(){const height=Math.max(1,state.height-70);for(const item of state.items)item.y=48+item.height*height}
 function drawCharacter(x,y){
- const bull=state.bias==='bull',open=state.run==='over';
- ctx.save();ctx.translate(x,y);ctx.scale(.72,.72);ctx.lineJoin='round';ctx.lineWidth=2;
- ctx.fillStyle=bull?'#91b94b':'#b88a61';ctx.strokeStyle=bull?'#d4e49a':'#e0cba6';
+ const bull=state.bias==='bull',sad=state.run==='over';
+ ctx.save();ctx.translate(x,y);ctx.scale(.72,.72);ctx.lineJoin='round';ctx.lineCap='round';ctx.lineWidth=2;
+ const body=ctx.createLinearGradient(-18,-24,18,24);
+ body.addColorStop(0,bull?'#b9ff82':'#ffb0a7');body.addColorStop(.5,bull?'#48bb64':'#e65561');body.addColorStop(1,bull?'#1e7549':'#8c283f');
+ ctx.shadowColor=bull?'#4edb7777':'#ff617177';ctx.shadowBlur=12;
+ ctx.fillStyle=body;ctx.strokeStyle=bull?'#c5ffb3':'#ffc0b8';
  if(bull){
-  ctx.beginPath();ctx.moveTo(-15,-16);ctx.lineTo(-24,-31);ctx.lineTo(-5,-21);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.moveTo(5,-21);ctx.lineTo(22,-31);ctx.lineTo(15,-13);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#f0e2b9';ctx.beginPath();ctx.moveTo(-14,-16);ctx.quadraticCurveTo(-29,-18,-29,-32);ctx.quadraticCurveTo(-21,-24,-10,-24);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.moveTo(14,-16);ctx.quadraticCurveTo(29,-18,29,-32);ctx.quadraticCurveTo(21,-24,10,-24);ctx.closePath();ctx.fill();ctx.stroke();
  }else{
-  ctx.beginPath();ctx.arc(-15,-18,7,0,Math.PI*2);ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.arc(11,-20,7,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.arc(-17,-18,9,0,Math.PI*2);ctx.arc(17,-18,9,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.shadowBlur=0;ctx.fillStyle='#8c283f';ctx.beginPath();ctx.arc(-17,-18,4,0,Math.PI*2);ctx.arc(17,-18,4,0,Math.PI*2);ctx.fill();
  }
- ctx.beginPath();if(open){ctx.moveTo(0,0);ctx.arc(0,0,24,.4,Math.PI*2-.4);ctx.closePath()}else ctx.arc(0,0,24,0,Math.PI*2);ctx.fill();ctx.stroke();
- ctx.fillStyle='#111915';ctx.beginPath();ctx.arc(-5,-10,2.5,0,Math.PI*2);ctx.arc(8,-10,2.5,0,Math.PI*2);ctx.fill();
- if(!open){ctx.strokeStyle='#111915';ctx.lineWidth=2;ctx.beginPath();ctx.arc(1,1,9,.2,Math.PI-.2);ctx.stroke()}
+ ctx.fillStyle=body;ctx.beginPath();ctx.arc(0,0,24,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+ ctx.strokeStyle=bull?'#18543a':'#732738';ctx.lineWidth=2.5;
+ ctx.beginPath();ctx.moveTo(-15,sad?-12:-14);ctx.lineTo(-6,sad?-15:-11);ctx.moveTo(6,sad?-15:-11);ctx.lineTo(15,sad?-12:-14);ctx.stroke();
+ ctx.fillStyle='#101b18';ctx.beginPath();ctx.ellipse(-10,-7,3,4,0,0,Math.PI*2);ctx.ellipse(10,-7,3,4,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-9,-8,1,0,Math.PI*2);ctx.arc(11,-8,1,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=bull?'#9ee3a1':'#ffaaa2';ctx.beginPath();ctx.ellipse(0,9,14,9,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=bull?'#18543a':'#732738';ctx.beginPath();ctx.arc(-5,7,1.8,0,Math.PI*2);ctx.arc(5,7,1.8,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle=bull?'#18543a':'#732738';ctx.lineWidth=1.8;ctx.beginPath();if(sad){ctx.moveTo(-5,15);ctx.quadraticCurveTo(0,10,5,15)}else{ctx.moveTo(-5,13);ctx.quadraticCurveTo(0,17,5,13)}ctx.stroke();
+ if(bull){ctx.strokeStyle='#ffd36d';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,13,3,0,Math.PI);ctx.stroke()}
+ if(sad){ctx.fillStyle='#67d8ff';for(const eye of [-10,10]){ctx.beginPath();ctx.moveTo(eye,-3);ctx.quadraticCurveTo(eye-5,3,eye,5);ctx.quadraticCurveTo(eye+5,3,eye,-3);ctx.fill()}}
  ctx.restore();
 }
 function draw(){const w=state.width,h=state.height;if(!w||!h)return;ctx.clearRect(0,0,w,h);ctx.fillStyle='#091310';ctx.fillRect(0,0,w,h);const compact=w<500,labelWidth=compact?62:82,pad={l:18,r:labelWidth,t:48,b:22},cw=Math.max(40,w-pad.l-pad.r),ch=h-pad.t-pad.b,[lo,hi]=getRange(),y=p=>pad.t+(hi-p)/(hi-lo)*ch;ctx.strokeStyle='#a6f36b0d';for(let i=0;i<6;i++){const yy=pad.t+i*ch/5;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke()}
