@@ -22,4 +22,4 @@ After 10 seconds without movement, the selected character smoothly chases the ne
 
 ### Position events (arcade)
 
-Plain BUY/SELL prints no longer spawn pellets. Executions of $10k+ are looked up in the taker's `userFills` (one lookup every 2s) to read the `dir` label and `closedPnl`, producing liquidation (10 pts), take-profit / cut-loss (3) and open/close (2) pellets, alongside amber sampled imminent-risk alerts (5). Coverage is a sample, not market-wide.
+Plain BUY/SELL prints no longer spawn pellets. Liquidation executions of $10k+ use the public trade's liquidation metadata directly; other executions are looked up in the taker's `userFills` (one lookup every 2s) to read the `dir` label and `closedPnl`. These produce liquidation (10 pts), take-profit / cut-loss (3) and open/close (2) pellets, alongside amber sampled imminent-risk alerts (5). Coverage is a sample, not market-wide.

@@ -38,6 +38,16 @@ function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 10
 
   function add(trade) {
     if (!trade || !(trade.notional >= minNotional)) return;
+    if (trade.liquidation) {
+      const side = trade.side === 'B' ? 'SHORT' : 'LONG';
+      large++;
+      matched++;
+      onEvent({
+        kind: 'LIQUIDATION', label: `LIQUIDATED ${side}`, side, notional: trade.notional,
+        points: 10, price: trade.price, time: trade.time, user: trade.liquidation.liquidatedUser
+      });
+      return;
+    }
     if (!Array.isArray(trade.users)) { noWallet++; return; }
     const user = trade.side === 'B' ? trade.users[0] : trade.users[1];
     if (typeof user !== 'string' || !/^0x[0-9a-f]{40}$/i.test(user)) return;

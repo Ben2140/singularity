@@ -24,3 +24,19 @@ test('looks up the taker fill by tid and ignores small trades', async () => {
   assert.deepEqual(asked, [user]);
   assert.equal(events[0].kind, 'PROFIT');
 });
+
+test('emits public liquidation trades directly without a user-fill lookup', async () => {
+  const user = `0x${'c'.repeat(40)}`, events = [];
+  const c = createEventClassifier({
+    fetchFills: async () => { throw new Error('liquidations should not require a fill lookup'); },
+    onEvent: (event) => events.push(event), onStatus: () => {}
+  });
+  c.add({
+    side: 'A', notional: 94610, price: 50242.39, time: 1,
+    liquidation: { liquidatedUser: user }
+  });
+  assert.deepEqual(events, [{
+    kind: 'LIQUIDATION', label: 'LIQUIDATED LONG', side: 'LONG',
+    notional: 94610, points: 10, price: 50242.39, time: 1, user
+  }]);
+});

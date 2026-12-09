@@ -98,7 +98,7 @@ function receiveTrades(data,source){
   state.seen.add(id);state.seenOrder.push(id);if(state.seenOrder.length>10000)state.seen.delete(state.seenOrder.shift());
   const side=t.side==='B'?'B':'S',trade={side,price:px,size:sz,notional:px*sz,time};
   state.trades.push(trade);updateTradeLevels(px,time);
-  classifier.add({tid:t.tid,hash:t.hash,coin:t.coin,side:t.side,price:px,notional:trade.notional,time,users:t.users});
+  classifier.add({tid:t.tid,hash:t.hash,coin:t.coin,side:t.side,price:px,notional:trade.notional,time,users:t.users,liquidation:t.liquidation});
   accepted++;
  }
  if(!accepted)return;
