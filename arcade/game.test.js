@@ -10,7 +10,7 @@ test('live trades drive the selected character without replaying or duplicating 
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       textContent: '', innerHTML: '', dataset: {}, handlers: {},
-      classList: { toggle() {} }, setAttribute() {}, querySelector() { return null; }, prepend(child) { this.children.unshift(child); }, children: [],
+      classList: { toggle() {} }, setAttribute() {}, querySelector(selector) { return selector === '.tag' ? this.children.find(child => child.className === 'tag') : null; }, prepend(child) { child.parentNode = this; this.children.unshift(child); }, children: [],
       addEventListener(name, handler) { this.handlers[name] = handler; }
     });
     return elements.get(selector);
@@ -33,7 +33,7 @@ test('live trades drive the selected character without replaying or duplicating 
   const response = (data) => ({ ok: true, json: async () => data });
   const context = vm.createContext({
     document: {
-      createElement: () => ({ children: [], append(...children) { this.children.push(...children); }, setAttribute() {}, className: "", textContent: "" }),
+      createElement: () => ({ children: [], append(...children) { this.children.push(...children); }, setAttribute() {}, className: "", textContent: "", querySelector(selector) { return selector === '.tag' ? this.children.find(child => child.className === 'tag') : null; } }),
       querySelector: element, querySelectorAll: (selector) => groups[selector] || [],
       addEventListener() {}
     },
@@ -41,7 +41,7 @@ test('live trades drive the selected character without replaying or duplicating 
       const request = JSON.parse(options.body);
       if (request.type === 'recentTrades') return response(recent);
       if (request.type === 'userFillsByTime') return response([{ coin: 'BTC', tid: 5, px: '100', sz: '600', side: 'A', dir: 'Close Long', liquidation: { liquidatedUser: request.user }, time: 123456 }]);
-      if (request.type === 'clearinghouseState') return response({ assetPositions: [{ position: { coin: 'BTC', szi: '-2', liquidationPx: '101' } }] });
+      if (request.type === 'clearinghouseState') return response({ assetPositions: [{ position: { coin: 'BTC', szi: '-2', liquidationPx: '101', leverage: { type: 'cross', value: 40 } } }] });
       if (request.type === 'candleSnapshot' && request.req.coin === 'BTC') return btcCandles;
       if (request.type === 'candleSnapshot') return response([{ t: Math.floor(Date.now() / 86400000) * 86400000, o: '200', h: '210', l: '190' }]);
       return response([{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ markPx: '100', openInterest: '5' }, { markPx: '200', openInterest: '6' }]]);
@@ -54,6 +54,8 @@ test('live trades drive the selected character without replaying or duplicating 
   vm.runInContext(fs.readFileSync(require.resolve('./risk.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./game.js'), 'utf8'), context);
+  assert.equal(vm.runInContext('compactPrice(50889.251716)', context), '$50.89K');
+  assert.equal(vm.runInContext('compactPrice(3500)', context), '$3,500');
   await new Promise(setImmediate);
   sockets[0].onopen();
   assert.deepEqual(sockets[0].sent.slice(0, 2), [
@@ -88,6 +90,11 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.equal(row.children[1].href, `https://hyperdash.info/trader/${liquidated}`);
   assert.equal(row.children[2].href, 'https://app.hyperliquid.xyz/trade/BTC');
   assert.equal(row.children[3].dateTime, new Date(123456).toISOString());
+  const wallet = `0x${'a'.repeat(40)}`;
+  const positionRow = await vm.runInContext(`(async()=>{const event={kind:'OPEN',label:'OPEN LONG',notional:31799.81,price:50110,user:'${wallet}',coin:'BTC',time:Date.now()};const row=addFeed(event);await addCurrentLeverage(row,event);return row})()`, context);
+  assert.equal(positionRow.children[0].textContent, 'OPEN LONG 40x (current)');
+  assert.equal(positionRow.children[1].textContent, '$31,799.81');
+  assert.equal(positionRow.children[2].textContent, '@ $50,110');
   vm.runInContext(`addLiquidation({ side: 'SHORT', coin: 'BTC', notional: 49999, price: 100, user: '${liquidated}', time: 123456 })`, context);
   assert.equal(element('#liquidation-feed').children.length, 2, 'fills below $50K are not shown');
   vm.runInContext(`addLiquidation({ side: 'SHORT', coin: 'BTC', notional: 50000, price: 100, user: '${liquidated}', time: 123456 })`, context);
@@ -103,7 +110,7 @@ test('live trades drive the selected character without replaying or duplicating 
   assert.equal(element('#liquidation-feed').children.length, count, 'all imminent alerts outside the key-level threshold are hidden');
   vm.runInContext(`state.levels = { mh: 48732 }; addLiquidation({ kind: 'RISK', side: 'SHORT', coin: 'BTC', notional: 15067.45, price: 48770.32, distance: 0.2, user: '${liquidated}', time: 123456, snapshotTime: 121456 })`, context);
   const imminent = element('#liquidation-feed').children[0];
-  assert.equal(imminent.children[0].textContent, '⚠️ 🟢 #BTC Imminent Short Liquidation: $15.07K at $48,770.32 (near current Monday High @ $48,732)');
+  assert.equal(imminent.children[0].textContent, '⚠️ 🟢 #BTC Imminent Short Liquidation: $15.07K at $48.77K (near current Monday High @ $48,732)');
   assert.equal(imminent.children[1].textContent, '[HyperLiquid]');
   assert.equal(imminent.children[1].href, 'https://app.hyperliquid.xyz/join/CR2140');
   assert.equal(imminent.children.length, 2);

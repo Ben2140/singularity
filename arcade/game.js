@@ -4,8 +4,10 @@ const $=s=>document.querySelector(s),canvas=$('#arena'),ctx=canvas.getContext('2
 const DAY=86400000,IDLE_MS=10000;
 const state={asset:'BTC',generation:0,liveSince:Date.now()-5000,price:0,priceAt:0,lastMidAt:0,levels:{},levelDay:Math.floor(Date.now()/DAY)*DAY,liveExtremes:new Map(),socket:null,pingTimer:null,pollGeneration:null,bias:'',playerY:.5,lastInput:Date.now(),auto:false,width:0,height:0,score:0,printCount:0,items:[],bursts:[],trades:[],mouthUntil:0,raf:0,retry:0,lastTradeAt:0,lastWsTradeAt:0,seen:new Set(),seenOrder:[],lastFrame:0,feedSource:'WAITING',paused:false,inspectToken:0};
 const money=n=>n>=1000?'$'+n.toLocaleString('en-US',{maximumFractionDigits:2}):'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
+const compactPrice=n=>n>=1e9?'$'+(n/1e9).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'B':n>=1e6?'$'+(n/1e6).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'M':n>=1e4?'$'+(n/1e3).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'K':money(n);
 const qty=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:4});
 async function post(payload){const r=await fetch(INFO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()}
+const currentLeverage=new Map();
 const riskScanner=createRiskScanner({
  fetchState:user=>post({type:'clearinghouseState',user}),
  shouldAlert:liquidationPrice=>Boolean(nearbyLevel(liquidationPrice)),
@@ -18,7 +20,22 @@ const riskScanner=createRiskScanner({
 });
 const COLORS={LIQUIDATION:'#ff5a67',RISK:'#f4c96b',PROFIT:'#63e6be',LOSS:'#ff9f6b',OPEN:'#8fb8ff',CLOSE:'#c4cdc8'};
 function spawn(item){if(!state.bias||!Number.isFinite(item.price)||item.price<=0)return;state.items.push({x:state.width+25,y:state.height/2,...item});state.items=state.items.slice(-100);const live=[...state.items];if(live.length>5){const[low]=live.sort((a,b)=>(a.points||0)-(b.points||0)||a.notional-b.notional);state.items=state.items.filter(i=>i!==low)}}
-function addFeed(e){const feed=$('#event-feed');if(feed.querySelector('.empty'))feed.innerHTML='';const row=document.createElement(e.user?'a':'div');row.className='ev '+e.kind.toLowerCase();if(e.user){row.href='https://hyperdash.info/trader/'+e.user;row.target='_blank';row.rel='noopener noreferrer';row.title='Open this wallet\'s positions'}for(const[cls,text]of[['tag',e.label],['size',money(e.notional)],['px',e.price?'@ '+money(e.price):''],['wallet',e.user?e.user.slice(0,6)+'…'+e.user.slice(-4)+' ↗':''],['when',new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})]]){const c=document.createElement('span');c.className=cls;c.textContent=text;row.append(c)}feed.prepend(row);while(feed.children.length>20)feed.lastChild.remove()}
+function addFeed(e){const feed=$('#event-feed');if(feed.querySelector('.empty'))feed.innerHTML='';const row=document.createElement(e.user?'a':'div');row.className='ev '+e.kind.toLowerCase();if(e.user){row.href='https://hyperdash.info/trader/'+e.user;row.target='_blank';row.rel='noopener noreferrer';row.title='Open this wallet\'s positions'}for(const[cls,text]of[['tag',e.label],['size',money(e.notional)],['px',e.price?'@ '+money(e.price):''],['wallet',e.user?e.user.slice(0,6)+'…'+e.user.slice(-4)+' ↗':''],['when',new Date(e.time||Date.now()).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})]]){const c=document.createElement('span');c.className=cls;c.textContent=text;row.append(c)}feed.prepend(row);while(feed.children.length>20)feed.lastChild.remove();return row}
+async function addCurrentLeverage(row,event){
+ try{
+  const key=`${event.user}:${event.coin}`;
+  let lookup=currentLeverage.get(key);
+  if(!lookup||Date.now()-lookup.time>=30000){
+   lookup={time:Date.now(),request:post({type:'clearinghouseState',user:event.user}).then(account=>{
+    const position=account.assetPositions?.map(item=>item.position).find(item=>item?.coin===event.coin);
+    return Number(position?.leverage?.value);
+   })};
+   currentLeverage.set(key,lookup);
+  }
+  const leverage=await lookup.request;
+  if(Number.isFinite(leverage)&&leverage>0&&row.parentNode===$('#event-feed'))row.querySelector('.tag').textContent=`${event.label} ${qty(leverage)}x (current)`;
+ }catch(error){console.warn(`Could not load current leverage for ${event.coin} position`,error)}
+}
 function nearbyLevel(price){
  const levels=[['Daily High','dh'],['Daily Open','dO'],['Daily Low','dl'],['Previous Day High','ph'],['Monday High','mh'],['Weekly Open','wo'],['Weekend High','wh'],['Weekend Open','wO'],['Weekend Low','wl']];
  const matches=levels.map(([name,key])=>({name,value:state.levels[key]})).filter(level=>Number.isFinite(level.value)&&level.value>0&&Math.abs(price-level.value)/level.value<=0.005);
@@ -33,7 +50,7 @@ function addLiquidation(e){
  const row=document.createElement('div');row.className='liquidation-row '+e.side.toLowerCase()+(e.kind==='RISK'?' imminent':'');
  const divisor=e.kind==='RISK'&&e.notional>=1000000?1000000:1000;
  const amount='$'+(e.notional/divisor).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+(divisor===1000000?'M':'K');
- const executionPrice='$'+e.price.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6});
+ const executionPrice=e.kind==='RISK'?compactPrice(e.price):money(e.price);
  const context=level?` (near current ${level.name} @ ${money(level.value)})`:'';
  const detail=e.kind==='RISK'?`Imminent ${e.side==='LONG'?'Long':'Short'} Liquidation: ${amount} at ${executionPrice}`:`Liquidated ${e.side==='LONG'?'Long':'Short'}: ${amount} at ${executionPrice}`;
  const text=document.createElement('span');text.textContent=`${e.kind==='RISK'?'⚠️ ':''}${e.side==='LONG'?'🔴':'🟢'} #${e.coin} ${detail}${context}`;
@@ -50,7 +67,7 @@ function addLiquidation(e){
 const classifier=createEventClassifier({
  fetchFills:(user,time)=>post({type:'userFillsByTime',user,startTime:Math.max(0,time-5000)}),
  onStatus:text=>{$('#event-status').textContent=text;$('#liquidation-status').textContent=text},
- onEvent:event=>{if(event.kind==='LIQUIDATION')addLiquidation(event);addFeed(event);spawn({user:event.user,event:true,kind:event.kind,label:event.label,notional:event.notional,points:event.points,price:event.price})}
+ onEvent:event=>{if(event.kind==='LIQUIDATION')addLiquidation(event);const row=addFeed(event);if(event.kind==='OPEN'&&event.user)addCurrentLeverage(row,event);spawn({user:event.user,event:true,kind:event.kind,label:event.label,notional:event.notional,points:event.points,price:event.price})}
 });
 function price(p){if(Number.isFinite(p)&&p>0){state.price=p;state.priceAt=Date.now();$('#market-price').textContent=money(p);draw()}}
 function setStatus(text,live=false){$('#connection').textContent=text;$('#status-dot').classList.toggle('live',live)}
