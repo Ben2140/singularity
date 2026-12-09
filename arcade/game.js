@@ -9,15 +9,17 @@ const riskScanner=createRiskScanner({
  fetchState:user=>post({type:'clearinghouseState',user}),
  onStatus:text=>{$('#risk-status').textContent=text},
  onAlert:alert=>{
+  addFeed({kind:'RISK',label:`IMMINENT ${alert.side}`,notional:alert.notional,price:alert.liquidationPrice});
   spawn({risk:true,kind:'RISK',label:`IMMINENT ${alert.side}`,notional:alert.notional,points:5});
  }
 });
 const COLORS={LIQUIDATION:'#ff5a67',RISK:'#f4c96b',PROFIT:'#63e6be',LOSS:'#ff9f6b',OPEN:'#8fb8ff',CLOSE:'#c4cdc8'};
 function spawn(item){if(!state.bias)return;state.items.push({x:state.width+25,y:55+Math.random()*Math.max(80,state.height-110),...item});state.items=state.items.slice(-100)}
+function addFeed(e){const feed=$('#event-feed');if(feed.querySelector('.empty'))feed.innerHTML='';const row=document.createElement('div');row.className='ev '+e.kind.toLowerCase();for(const[cls,text]of[['tag',e.label],['size',money(e.notional)],['px',e.price?'@ '+money(e.price):''],['when',new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})]]){const c=document.createElement('span');c.className=cls;c.textContent=text;row.append(c)}feed.prepend(row);while(feed.children.length>20)feed.lastChild.remove()}
 const classifier=createEventClassifier({
  fetchFills:user=>post({type:'userFills',user}),
  onStatus:text=>{$('#event-status').textContent=text},
- onEvent:event=>{const feed=$('#event-feed');const row=document.createElement('span');row.className='print '+event.kind.toLowerCase();row.textContent=`${event.label} · ${money(event.notional)} @ ${money(event.price)}`;if(feed.querySelector('.empty'))feed.innerHTML='';feed.prepend(row);while(feed.children.length>8)feed.lastChild.remove();spawn({event:true,kind:event.kind,label:event.label,notional:event.notional,points:event.points})}
+ onEvent:event=>{addFeed(event);spawn({event:true,kind:event.kind,label:event.label,notional:event.notional,points:event.points})}
 });
 function price(p){if(Number.isFinite(p)&&p>0){state.price=p;$('#market-price').textContent=money(p);draw()}}
 function setStatus(text,live=false){$('#connection').textContent=text;$('#status-dot').classList.toggle('live',live)}

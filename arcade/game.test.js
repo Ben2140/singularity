@@ -10,7 +10,7 @@ test('live trades drive the selected character without replaying or duplicating 
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       textContent: '', innerHTML: '', dataset: {}, handlers: {},
-      classList: { toggle() {} }, setAttribute() {},
+      classList: { toggle() {} }, setAttribute() {}, querySelector() { return null; }, prepend() {}, children: [],
       addEventListener(name, handler) { this.handlers[name] = handler; }
     });
     return elements.get(selector);
@@ -33,6 +33,7 @@ test('live trades drive the selected character without replaying or duplicating 
   const response = (data) => ({ ok: true, json: async () => data });
   const context = vm.createContext({
     document: {
+      createElement: () => ({ append() {}, className: "", textContent: "" }),
       querySelector: element, querySelectorAll: (selector) => groups[selector] || [],
       addEventListener() {}
     },
