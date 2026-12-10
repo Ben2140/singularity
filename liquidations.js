@@ -97,23 +97,36 @@ function liqRow(row) {
   link.textContent = LIQ_EXCHANGES[row.exchange].label;
   const side = row.side === 'LONG' ? 'Long' : 'Short';
   const dot = row.side === 'LONG' ? '🔴' : '🟢';
-  if (row.imminent) line.append(`⚠️ ${dot} #${row.coin} Imminent ${side} Liquidation: ${liqAmount(row.notional)} @ ${Number(row.distance.toFixed(2))}% away (liq: ${liqPrice(row.liquidationPrice, 4)}) `, link);
-  else line.append(`${dot} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at ${liqPrice(row.price)} on `, link);
+  const message = row.imminent
+    ? `⚠️ ${dot} #${row.coin} Imminent ${side} Liquidation: ${liqAmount(row.notional)} @ ${Number(row.distance.toFixed(2))}% away (liq: ${liqPrice(row.liquidationPrice, 4)})`
+    : `${dot} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at ${liqPrice(row.price)}`;
+  if (liqState.filter === 'all') line.append(message, row.imminent ? ' ' : ' on ', link);
+  else {
+    link.textContent = message;
+    line.append(link);
+  }
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
-  time.textContent = new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  time.textContent = row.cached
+    ? `Cached · ${new Date(row.time).toLocaleString()}`
+    : new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   article.append(line, time);
   return article;
 }
+function liqKey(event) {
+  return event.imminent ? `imminent:${event.user}:${event.symbol}:${Math.floor(event.time / 300000)}` : `${event.exchange}:${event.symbol}:${event.side}:${event.price}:${Math.round(event.notional)}:${event.time}`;
+}
 function addLiquidation(event) {
   if (!event || !(event.notional >= LIQ_MIN_NOTIONAL) || Date.now() - event.time > 5 * 60000) return;
-  const key = event.imminent ? `imminent:${event.user}:${event.symbol}:${Math.floor(event.time / 300000)}` : `${event.exchange}:${event.symbol}:${event.side}:${event.price}:${Math.round(event.notional)}:${event.time}`;
+  const key = liqKey(event);
   if (liqState.seen.has(key)) return;
   liqState.seen.add(key);
   if (liqState.seen.size > 2000) liqState.seen.delete(liqState.seen.values().next().value);
   liqState.rows.push(event);
   liqState.rows.sort((a, b) => b.time - a.time);
   liqState.rows.length = Math.min(liqState.rows.length, LIQ_LIMIT);
+  feedCache.write('wickbreaker-liquidations-v1', liqState.rows.filter((row) => !row.imminent).map(({ exchange, symbol, coin, side, price, notional, time }) =>
+    ({ exchange, symbol, coin, side, price, notional, time })));
   liqRender();
 }
 function liqSetStatus(name, value) {
@@ -386,6 +399,15 @@ function startBitget() {
   });
 }
 
+const cachedLiquidations = feedCache.read('wickbreaker-liquidations-v1');
+if (Array.isArray(cachedLiquidations)) {
+  liqState.rows = cachedLiquidations.filter((row) => row && Object.hasOwn(LIQ_EXCHANGES, row.exchange)
+    && typeof row.symbol === 'string' && typeof row.coin === 'string' && ['LONG', 'SHORT'].includes(row.side)
+    && Number.isFinite(row.price) && row.price > 0 && Number.isFinite(row.notional) && row.notional >= LIQ_MIN_NOTIONAL
+    && Number.isFinite(row.time) && row.time > 0 && row.time <= Date.now() + 60000 && !row.imminent)
+    .sort((a, b) => b.time - a.time).slice(0, LIQ_LIMIT).map((row) => ({ ...row, cached: true }));
+  liqState.rows.forEach((row) => liqState.seen.add(liqKey(row)));
+}
 document.querySelectorAll('.liq-filter').forEach((button) => button.addEventListener('click', () => {
   liqState.filter = button.dataset.exchange;
   document.querySelectorAll('.liq-filter').forEach((item) => {
