@@ -11,8 +11,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
-  assert.match(html, /src="feeds\.js\?v=7"/);
-  assert.match(html, /src="liquidations\.js\?v=4"/);
+  assert.match(html, /src="feed-cache\.js\?v=1"/);
+  assert.match(html, /src="feeds\.js\?v=8"/);
+  assert.match(html, /src="liquidations\.js\?v=5"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -145,6 +146,7 @@ test('news is filtered to top markets and breaking stories use fresh unique item
     },
     AbortSignal, URL, Intl, console, setInterval() {}
   });
+  vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
   assert.equal(vm.runInContext("matchSymbols('Bitcoin jumps as ETH slips', ['BTC', 'ETH', 'SOL']).join()", context), 'BTC,ETH');
   assert.equal(vm.runInContext("matchSymbols('Methodology of Ethics', ['ETH'])", context).length, 0);
@@ -177,6 +179,54 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.equal(element('#news-count').textContent, '02');
 });
 
+test('news restores saved stories immediately and retains newer cached stories through partial failures', async () => {
+  const storage = new Map(), now = Date.now();
+  const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
+  const items = [{ title: 'Bitcoin newest', pubDate: new Date(now - 60000).toISOString(), link: 'https://news.google.com/new' }];
+  function launch(mode) {
+    const elements = new Map();
+    const node = () => ({
+      className: '', textContent: '', children: [],
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      querySelector(selector) { return selector === '.headline' ? this.children.find((child) => child.className?.includes('headline')) : null; },
+      set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
+    });
+    const context = vm.createContext({
+      document: { querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), createElement: node },
+      localStorage, AbortSignal, URL, Intl, console, setInterval() {},
+      fetch: async (url) => {
+        if (mode === 'offline' || (mode === 'partial' && !url.includes('decrypt'))) return { ok: false, status: 429 };
+        const result = mode === 'partial' ? [{ title: 'Older source story', pubDate: new Date(now - 3600000).toISOString() }] : items;
+        return { ok: true, json: async () => ({ status: 'ok', items: result }) };
+      }
+    });
+    vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
+    return { context, elements };
+  }
+  const first = launch('online');
+  first.context.onTopAssets(['BTC']);
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.equal(first.elements.get('#news-count').textContent, '01');
+  const second = launch('offline');
+  assert.equal(second.elements.get('#news-count').textContent, '01', 'market headlines restored before network resolves');
+  assert.equal(second.elements.get('#news-updated').textContent, 'Cached');
+  assert.equal(second.elements.get('#breaking-list').children.length, 1, 'breaking headlines restored immediately');
+  assert.match(second.elements.get('#breaking-list').children[0].timeEl.textContent, /cached/);
+  second.context.onTopAssets(['BTC']);
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.equal(second.elements.get('#news-list').children.length, 1, 'rate limit does not clear cached headlines');
+  assert.equal(second.elements.get('#breaking-list').children.length, 1);
+  const partial = launch('partial');
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.equal(partial.elements.get('#breaking-list').children.length, 2, 'newer cached news survives partial source responses');
+  assert.match(partial.elements.get('#breaking-list').children[0].timeEl.textContent, /cached/);
+});
+
 test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', async () => {
   function node() {
     return {
@@ -204,6 +254,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
       throw new Error('offline');
     }
   });
+  vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
@@ -224,15 +275,58 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   const list = elements.get('#liquidation-list');
   assert.equal(list.children.length, 2, 'sub-$10k and duplicate events are dropped');
   const line = (row) => row.children[0].children;
-  assert.equal(line(list.children[0])[0], '🔴 #TSLA Liquidated Long: $15K at $300.00 on ');
-  assert.equal(line(list.children[0])[1].textContent, 'BitGet');
-  assert.match(line(list.children[0])[1].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
-  assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at $2,500.00 on ');
+  assert.equal(line(list.children[0])[0], '🔴 #TSLA Liquidated Long: $15K at $300.00');
+  assert.equal(line(list.children[0])[1], ' on ');
+  assert.equal(line(list.children[0])[2].textContent, 'BitGet');
+  assert.match(line(list.children[0])[2].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
+  assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at $2,500.00');
   assert.equal(elements.get('#liquidation-count').textContent, '02');
   assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · 2 seen · Bitget LIVE · 2 seen/);
   buttons[1].handler();
   assert.equal(list.children.length, 1, 'exchange filter applies');
+  assert.equal(line(list.children[0]).length, 1);
+  assert.equal(line(list.children[0])[0].textContent, '🟢 #ETH Liquidated Short: $25K at $2,500.00');
+  assert.match(line(list.children[0])[0].href, /^https:\/\/www\.bybit\.com\//);
   assert.equal(buttons[1].attributes['aria-pressed'], 'true');
+});
+
+test('liquidation cache restores dated events, omits imminent alerts, and deduplicates replayed events', () => {
+  const storage = new Map(), now = Date.now();
+  const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
+  function launch() {
+    const elements = new Map(), buttons = ['all', 'Hyperliquid', 'Bybit', 'Bitget'].map((exchange) => ({ dataset: { exchange }, classList: { toggle() {} }, setAttribute() {}, addEventListener(_, fn) { this.handler = fn; } }));
+    const node = () => ({ children: [], classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; } });
+    const context = vm.createContext({
+      document: { querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => buttons, createElement: node },
+      localStorage, URL, Intl, AbortSignal, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
+      WebSocket: class { addEventListener() {} }, fetch: async () => { throw new Error('offline'); }
+    });
+    for (const file of ['./feed-cache.js', './arcade/events.js', './liquidations.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
+    return { context, elements, buttons };
+  }
+  const first = launch();
+  const event = { exchange: 'Hyperliquid', symbol: 'HYPE', coin: 'HYPE', side: 'LONG', price: 60.53, notional: 16240, time: now - 1000 };
+  first.context.addLiquidation(event);
+  first.context.addLiquidation({ ...event, imminent: true, user: '0x1', distance: 0.1, liquidationPrice: 60.5 });
+  const restored = launch(), list = restored.elements.get('#liquidation-list');
+  assert.equal(list.children.length, 1, 'imminent estimates are not persisted');
+  assert.match(list.children[0].children[1].textContent, /^Cached · /);
+  assert.equal(list.children[0].children[0].children[1], ' on ');
+  restored.context.addLiquidation(event);
+  assert.equal(list.children.length, 1, 'replayed event is not duplicated');
+  restored.buttons[1].handler();
+  const link = list.children[0].children[0].children[0];
+  assert.equal(link.textContent, '🔴 #HYPE Liquidated Long: $16.24K at $60.53');
+  assert.match(link.href, /^https:\/\/app\.hyperliquid\.xyz\//);
+});
+
+test('feed cache handles corrupt data and unavailable storage without blocking feeds', () => {
+  const warnings = [], localStorage = { getItem: () => '{', setItem: () => { throw new Error('denied'); } };
+  const context = vm.createContext({ localStorage, console: { warn: (...args) => warnings.push(args) } });
+  vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
+  assert.equal(vm.runInContext("feedCache.read('broken')", context), null);
+  assert.doesNotThrow(() => vm.runInContext("feedCache.write('key', [])", context));
+  assert.equal(warnings.length, 2);
 });
 
 test('bybit retries a rejected batch per symbol and falls back to a built-in list', async () => {
@@ -248,6 +342,7 @@ test('bybit retries a rejected batch per symbol and falls back to a built-in lis
     WebSocket: FakeSocket, AbortSignal, URL, Intl, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
     fetch: async () => { throw new Error('blocked'); }
   });
+  vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
@@ -271,6 +366,7 @@ test('imminent liquidations alert within 0.5% of the live price', async () => {
     WebSocket: class { addEventListener() {} send() {} }, AbortSignal, URL, Intl, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
     fetch: async () => { throw new Error('offline'); }
   });
+  vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
   const asked = [], alerts = [];
@@ -313,6 +409,7 @@ test('hyperliquid liquidations split into small fills are summed and reported on
       throw new Error('offline');
     }
   });
+  vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
@@ -323,5 +420,6 @@ test('hyperliquid liquidations split into small fills are summed and reported on
   hl.handlers.message({ data: JSON.stringify({ channel: 'trades', data: trades }) });
   for (let i = 0; i < 5; i++) { timers.forEach((callback) => callback()); await new Promise(setImmediate); }
   assert.equal(rows.length, 1, 'one aggregated liquidation row');
-  assert.equal(rows[0].children[0].children[0], '🔴 #META Liquidated Long: $51.2K at $640.00 on ');
+  assert.equal(rows[0].children[0].children[0], '🔴 #META Liquidated Long: $51.2K at $640.00');
+  assert.equal(rows[0].children[0].children[1], ' on ');
 });

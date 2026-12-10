@@ -157,7 +157,35 @@ function showNewsMessage(list, text) {
   message.textContent = text;
   list.replaceChildren(message);
 }
+function cachedNewsItem(item) {
+  if (!item || typeof item.title !== 'string' || !item.title.trim() || typeof item.pubDate !== 'string'
+    || !Number.isFinite(parseFeedDate(item.pubDate).getTime()) || parseFeedDate(item.pubDate).getTime() > Date.now() + 60000) return null;
+  return {
+    title: item.title.slice(0, 1000), pubDate: item.pubDate,
+    link: typeof item.link === 'string' ? item.link.slice(0, 2000) : '',
+    author: typeof item.author === 'string' ? item.author.slice(0, 500) : ''
+  };
+}
+function restoreMarketNews() {
+  const cached = feedCache.read('wickbreaker-market-news-v1');
+  if (!Array.isArray(cached)) return;
+  const entries = cached.slice(0, NEWS_LIMIT).map((entry) => ({
+    item: cachedNewsItem(entry?.item),
+    symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 10) : []
+  })).filter((entry) => entry.item && entry.symbols.length);
+  if (!entries.length) return;
+  $feeds('#news-list').replaceChildren(...entries.map((entry) => {
+    const node = makeNewsItem(entry.item, { symbols: entry.symbols });
+    node.timeEl.textContent += ' · cached';
+    return node;
+  }));
+  $feeds('#news-count').textContent = String(entries.length).padStart(2, '0');
+  $feeds('#news-updated').textContent = 'Cached';
+}
 function onTopAssets(symbols) {
+  if (symbols.join(',') !== topSymbols.join(',') && $feeds('#news-list').querySelector('.headline')) {
+    $feeds('#news-updated').textContent = 'Previous markets';
+  }
   topSymbols = symbols;
   loadNews();
 }
@@ -170,23 +198,59 @@ async function loadNews() {
     if (request !== newsRequest) return;
     const matched = items.map((item) => ({ item, symbols: matchSymbols(textOnly(item.title), symbols) }))
       .filter((entry) => entry.symbols.length).slice(0, NEWS_LIMIT);
-    if (matched.length) list.replaceChildren(...matched.map((entry) => makeNewsItem(entry.item, { symbols: entry.symbols })));
-    else showNewsMessage(list, `No recent headlines mention ${symbols.join(', ')}.`);
-    $feeds('#news-count').textContent = String(matched.length).padStart(2, '0');
-    $feeds('#news-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    if (matched.length) {
+      list.replaceChildren(...matched.map((entry) => makeNewsItem(entry.item, { symbols: entry.symbols })));
+      feedCache.write('wickbreaker-market-news-v1', matched.map((entry) => ({ item: cachedNewsItem(entry.item), symbols: entry.symbols })));
+      $feeds('#news-count').textContent = String(matched.length).padStart(2, '0');
+      $feeds('#news-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    } else if (!list.querySelector('.headline')) {
+      showNewsMessage(list, `No recent headlines mention ${symbols.join(', ')}.`);
+    }
   } catch (error) {
     if (request !== newsRequest) return;
     if (!list.querySelector('.headline')) list.replaceChildren();
-    $feeds('#news-updated').textContent = 'Retrying…';
+    $feeds('#news-updated').textContent = list.querySelector('.headline') ? 'Saved · retrying…' : 'Retrying…';
   }
 }
 let breakingNodes = new Map();
+let breakingEntries = [];
+function renderBreaking(entries) {
+  const list = $feeds('#breaking-list'), now = Date.now();
+  const known = breakingNodes, next = new Map(), hadItems = known.size > 0;
+  for (const entry of entries) {
+    const key = textOnly(entry.item.title).toLowerCase(), isFresh = now - entry.time <= BREAKING_WINDOW_MS;
+    let node = known.get(key);
+    if (node) {
+      node.tagEl.textContent = isFresh ? 'BREAKING' : 'LATEST';
+      node.timeEl.textContent = `${relativeTime(entry.item.pubDate)}${entry.cached ? ' · cached' : ''}`;
+    } else {
+      node = makeNewsItem(entry.item, { breaking: true, fresh: isFresh, source: entry.feed.name, hosts: entry.feed.hosts });
+      if (entry.cached) node.timeEl.textContent += ' · cached';
+      if (hadItems && !entry.cached) node.className += ' new-item';
+    }
+    next.set(key, node);
+  }
+  breakingNodes = next;
+  list.replaceChildren(...next.values());
+}
+function restoreBreaking() {
+  const cached = feedCache.read('wickbreaker-breaking-v1');
+  if (!Array.isArray(cached)) return;
+  breakingEntries = cached.slice(0, BREAKING_LIMIT).map((entry) => {
+    const item = cachedNewsItem(entry?.item), feed = BREAKING_FEEDS.find((source) => source.name === entry?.source);
+    return item && feed ? { item, feed, time: parseFeedDate(item.pubDate).getTime(), cached: true } : null;
+  }).filter(Boolean).sort((a, b) => b.time - a.time);
+  if (breakingEntries.length) {
+    renderBreaking(breakingEntries);
+    $feeds('#breaking-updated').textContent = 'Cached';
+  }
+}
 async function loadBreaking() {
   const list = $feeds('#breaking-list');
   const results = await Promise.allSettled(BREAKING_FEEDS.map((feed) => fetchBreakingSource(feed).then((items) => items.map((item) => ({ item, feed })))));
   const loaded = results.filter((result) => result.status === 'fulfilled');
   const seen = new Set(), now = Date.now();
-  const fresh = loaded.flatMap((result) => result.value)
+  const fresh = [...loaded.flatMap((result) => result.value), ...breakingEntries]
     .map((entry) => ({ ...entry, time: parseFeedDate(entry.item.pubDate).getTime() }))
     .filter((entry) => Number.isFinite(entry.time) && entry.time <= now + 60000)
     .sort((a, b) => b.time - a.time)
@@ -199,26 +263,15 @@ async function loadBreaking() {
     return;
   }
   if (fresh.length) {
-    // Existing stories keep their elements and only new ones slide in, so the list updates without a refresh.
-    const known = breakingNodes, next = new Map(), hadItems = known.size > 0;
-    for (const entry of fresh) {
-      const key = textOnly(entry.item.title).toLowerCase(), isFresh = now - entry.time <= BREAKING_WINDOW_MS;
-      let node = known.get(key);
-      if (node) {
-        node.tagEl.textContent = isFresh ? 'BREAKING' : 'LATEST';
-        node.timeEl.textContent = relativeTime(entry.item.pubDate);
-      } else {
-        node = makeNewsItem(entry.item, { breaking: true, fresh: isFresh, source: entry.feed.name, hosts: entry.feed.hosts });
-        if (hadItems) node.className += ' new-item';
-      }
-      next.set(key, node);
-    }
-    breakingNodes = next;
-    list.replaceChildren(...next.values());
+    breakingEntries = fresh;
+    renderBreaking(fresh);
+    feedCache.write('wickbreaker-breaking-v1', fresh.map((entry) => ({ item: cachedNewsItem(entry.item), source: entry.feed.name })));
   } else showNewsMessage(list, 'No breaking stories available yet.');
   const note = loaded.length < results.length ? ` · ${loaded.length}/${results.length} sources` : '';
   $feeds('#breaking-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${note}`;
 }
+restoreMarketNews();
+restoreBreaking();
 loadBreaking();
 setInterval(loadNews, 120000);
 setInterval(loadBreaking, 30000);
