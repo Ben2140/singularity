@@ -13,6 +13,8 @@ const BREAKING_FEEDS = [
   { name: 'Google News', url: 'https://news.google.com/rss/search?q=crypto+OR+bitcoin+OR+ethereum+when:1h&hl=en-US&gl=US&ceid=US:en', hosts: ['news.google.com'] }
 ];
 const ASSET_NAMES = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'Ripple', DOGE: 'Dogecoin', BNB: 'BNB', HYPE: 'Hyperliquid', ADA: 'Cardano', AVAX: 'Avalanche', LINK: 'Chainlink' };
+// Active partner promos shown after the intro headline, e.g. { name: 'Propr', text: '20% OFF NOW', url: 'https://app.propr.xyz/r/CR2140' }
+const PROMOS = [];
 let topSymbols = [];
 let newsRequest = 0;
 const $feeds = (selector) => document.querySelector(selector);
@@ -123,16 +125,19 @@ function fetchBreakingSource(feed) {
 function makeNewsItem(item, options = {}) {
   const article = document.createElement('article');
   article.className = `headline live-event${options.breaking ? ' breaking-event' : ''}`;
-  const meta = document.createElement('div');
-  meta.className = 'headline-meta';
-  const tag = document.createElement('b');
-  tag.className = 'category';
-  tag.textContent = options.breaking ? (options.fresh ? 'BREAKING' : 'LATEST') : (options.symbols || []).join(' · ') || 'MEDIA';
   const time = document.createElement('time');
   time.textContent = relativeTime(item.pubDate);
-  meta.append(tag, time);
-  article.tagEl = tag;
   article.timeEl = time;
+  if (options.breaking) {
+    const meta = document.createElement('div');
+    meta.className = 'headline-meta';
+    const tag = document.createElement('b');
+    tag.className = 'category';
+    tag.textContent = options.fresh ? 'BREAKING' : 'LATEST';
+    meta.append(tag);
+    article.append(meta);
+    article.tagEl = tag;
+  }
   const title = document.createElement('h3');
   const fullTitle = textOnly(item.title) || 'Untitled headline';
   const separator = fullTitle.lastIndexOf(' - ');
@@ -149,9 +154,34 @@ function makeNewsItem(item, options = {}) {
     source.target = '_blank';
     source.rel = 'noopener noreferrer';
   }
-  title.append(' ', source);
-  article.append(meta, title);
+  title.append(' ', source, ' ', time);
+  article.append(title);
   return article;
+}
+function renderPromo() {
+  const slot = $feeds('#promo');
+  if (!slot) return;
+  const promo = PROMOS.find((entry) => entry && entry.name && entry.text);
+  if (!promo) { slot.hidden = true; return; }
+  const label = `(${promo.name} ${promo.text})`;
+  const url = safeLink(promo.url, ['propr.xyz', 'breakoutprop.com', 'kraken.com', 'hyperliquid.xyz', 'hyperdash.com', 'based.one']);
+  if (url) {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    anchor.textContent = label;
+    slot.replaceChildren(anchor);
+  } else slot.textContent = label;
+  slot.hidden = false;
+}
+// Referral links fill the headlines panel while it is empty; otherwise they show in Liquidations until events arrive.
+function syncReferrals() {
+  const slot = $feeds('#liquidation-referrals');
+  if (!slot) return;
+  const hasHeadlines = Boolean($feeds('#news-list').querySelector('.headline'));
+  const hasLiquidations = Boolean($feeds('#liquidation-list').querySelector('.liq-row'));
+  slot.hidden = !hasHeadlines || hasLiquidations;
 }
 function showNewsMessage(list, text) {
   const message = document.createElement('p');
@@ -183,6 +213,7 @@ function restoreMarketNews() {
   }));
   $feeds('#news-count').textContent = String(entries.length).padStart(2, '0');
   $feeds('#news-updated').textContent = 'Cached';
+  syncReferrals();
 }
 function onTopAssets(symbols) {
   if (symbols.join(',') !== topSymbols.join(',') && $feeds('#news-list').querySelector('.headline')) {
@@ -205,6 +236,7 @@ async function loadNews() {
       feedCache.write('wickbreaker-market-news-v1', matched.map((entry) => ({ item: cachedNewsItem(entry.item), symbols: entry.symbols })));
       $feeds('#news-count').textContent = String(matched.length).padStart(2, '0');
       $feeds('#news-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      syncReferrals();
     } else if (!list.querySelector('.headline')) {
       $feeds('#news-updated').textContent = 'No matching headlines';
     }
@@ -271,6 +303,7 @@ async function loadBreaking() {
   const note = loaded.length < results.length ? ` · ${loaded.length}/${results.length} sources` : '';
   $feeds('#breaking-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${note}`;
 }
+renderPromo();
 restoreMarketNews();
 restoreBreaking();
 loadBreaking();
