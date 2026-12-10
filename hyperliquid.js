@@ -24,6 +24,10 @@ function assetLabel(coin) {
 function price(value) {
   return `$${value.toLocaleString('en-US', { minimumFractionDigits: value >= 1 ? 2 : 4, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
 }
+function percent(value) {
+  if (!Number.isFinite(value)) return { text: '—', className: '' };
+  return { text: `${value > 0 ? '+' : ''}${value.toFixed(2)}%`, className: value > 0 ? ' up' : value < 0 ? ' down' : '' };
+}
 function windowEnd() {
   return Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS;
 }
@@ -85,7 +89,8 @@ async function loadHyperliquid(end) {
     if (!Array.isArray(response?.[0]?.universe) || !Array.isArray(response[1])) throw new Error('Unexpected market response');
     return response[0].universe.map((asset, index) => {
       const context = response[1][index] || {};
-      return { symbol: asset.name, coin: asset.name, price: Number(context.markPx), volume: Number(context.dayNtlVlm) };
+      const mark = Number(context.markPx), previous = Number(context.prevDayPx);
+      return { symbol: asset.name, coin: asset.name, price: mark, volume: Number(context.dayNtlVlm), change: previous > 0 ? (mark / previous - 1) * 100 : null };
     }).filter(item => typeof item.symbol === 'string' && Number.isFinite(item.price) && item.price > 0 && Number.isFinite(item.volume) && item.volume >= 0);
   });
   discoveryPartial ||= markets.length !== dexes.length;
@@ -111,7 +116,7 @@ async function loadBinance(end) {
     .map(item => [item.symbol, item.baseAsset]));
   const candidates = tickers.filter(item => eligible.has(item.symbol) && Number.isFinite(Number(item.lastPrice))
     && Number(item.lastPrice) > 0 && Number.isFinite(Number(item.quoteVolume)) && Number(item.quoteVolume) >= 0)
-    .map(item => ({ symbol: item.symbol, coin: eligible.get(item.symbol), price: Number(item.lastPrice), volume: Number(item.quoteVolume) }))
+    .map(item => ({ symbol: item.symbol, coin: eligible.get(item.symbol), price: Number(item.lastPrice), volume: Number(item.quoteVolume), change: item.priceChangePercent === undefined || item.priceChangePercent === '' ? null : Number(item.priceChangePercent) }))
     .sort((a, b) => b.volume - a.volume).slice(0, SCAN_LIMIT);
   if (!candidates.length) throw new Error('No eligible perpetual markets');
   const records = await scanCandidates(candidates, async market => {
@@ -147,7 +152,8 @@ function renderMarkets() {
   $('#ticker-rows').innerHTML = visible.map(item => {
     const icon = /^[a-z0-9]+$/i.test(item.coin) ? `<img src="https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@master/32/color/${item.coin.toLowerCase()}.png" alt="" loading="lazy">` : '';
     const initial = item.coin.slice(0, 1).toUpperCase();
-    return `<tr><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell">${price(item.record.price)}</td><td class="right mono ticks-cell">${item.count.toLocaleString('en-US')}</td></tr>`;
+    const change = percent(item.record.change);
+    return `<tr><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell">${price(item.record.price)}</td><td class="right mono change-cell${change.className}">${change.text}</td></tr>`;
   }).join('');
   $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove()));
   $('#empty').hidden = visible.length > 0 || all.length === 0;
