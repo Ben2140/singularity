@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=7"/);
+  assert.match(html, /src="hyperliquid\.js\?v=8"/);
   assert.match(html, /src="feeds\.js\?v=6"/);
-  assert.match(html, /src="liquidations\.js\?v=3"/);
+  assert.match(html, /src="liquidations\.js\?v=4"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -91,8 +91,9 @@ test('combines completed one-minute candles and makes partial results explicit',
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /BTC/);
   failBinance = true;
   await vm.runInContext('refreshMarkets()', context);
-  assert.match(element('#market-status').textContent, /Binance: UNAVAILABLE/);
-  vm.runInContext('sources.Hyperliquid.records.forEach(record => record.end -= 4 * MINUTE_MS); renderMarkets()', context);
+  assert.match(element('#market-status').textContent, /Binance: STALE/, 'previous rows stay visible while an exchange is failing');
+  assert.match(element('#ticker-rows').innerHTML, /ETH/);
+  vm.runInContext('Object.values(sources).forEach(source => source.records.forEach(record => record.end -= 7 * MINUTE_MS)); renderMarkets()', context);
   assert.equal(element('#ticker-rows').innerHTML, '', 'stale windows are not displayed');
   assert.equal(element('#connection-state').textContent, 'UNAVAILABLE');
   failBuilder = true;
@@ -228,7 +229,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.match(line(list.children[0])[1].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
   assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at $2,500.00 on ');
   assert.equal(elements.get('#liquidation-count').textContent, '02');
-  assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · Bitget LIVE/);
+  assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · 2 seen · Bitget LIVE · 2 seen/);
   buttons[1].handler();
   assert.equal(list.children.length, 1, 'exchange filter applies');
   assert.equal(buttons[1].attributes['aria-pressed'], 'true');
@@ -288,4 +289,39 @@ test('imminent liquidations alert within 0.5% of the live price', async () => {
   assert.equal(alerts[0].side, 'LONG');
   scanner.setMark('xyz:NVDA', 125.4);
   assert.equal(alerts.length, 2, 'cooldown prevents repeat alerts');
+});
+
+test('hyperliquid liquidations split into small fills are summed and reported once', async () => {
+  const elements = new Map(), sockets = [], timers = [], rows = [];
+  const node = () => ({ textContent: '', children: [], dataset: {}, classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { rows.splice(0, rows.length, ...items); }, setAttribute() {}, addEventListener() {} });
+  class FakeSocket {
+    constructor(url) { this.url = url; this.readyState = 1; this.handlers = {}; sockets.push(this); }
+    addEventListener(name, callback) { this.handlers[name] = callback; }
+    send() {}
+  }
+  const user = '0x' + 'a'.repeat(40), maker = '0x' + 'b'.repeat(40), now = Date.now();
+  const fills = [1, 2, 3, 4].map((tid) => ({ coin: 'META', tid, side: 'A', px: '640', sz: '20', time: now, liquidation: { liquidatedUser: user } }));
+  const context = vm.createContext({
+    document: { querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => [], createElement: node },
+    WebSocket: FakeSocket, AbortSignal, URL, Intl, console: { warn() {} }, setTimeout() {}, clearInterval() {},
+    setInterval: (callback) => timers.push(callback),
+    fetch: async (url, options) => {
+      const body = JSON.parse(options?.body || '{}');
+      if (body.type === 'perpDexs') return { ok: true, json: async () => [] };
+      if (body.type === 'metaAndAssetCtxs') return { ok: true, json: async () => [{ universe: [{ name: 'META' }] }, [{ dayNtlVlm: '1' }]] };
+      if (body.type === 'userFillsByTime') return { ok: true, json: async () => fills };
+      throw new Error('offline');
+    }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
+  for (let i = 0; i < 10; i++) await new Promise(setImmediate);
+  const hl = sockets.find((socket) => socket.url.includes('hyperliquid'));
+  hl.handlers.open();
+  // Each trade is $12.8k only in aggregate with the others; none alone reaches $10k.
+  const trades = fills.map((fill) => ({ coin: 'META', tid: fill.tid, side: 'A', px: '640', sz: '5', time: now, users: [maker, user] }));
+  hl.handlers.message({ data: JSON.stringify({ channel: 'trades', data: trades }) });
+  for (let i = 0; i < 5; i++) { timers.forEach((callback) => callback()); await new Promise(setImmediate); }
+  assert.equal(rows.length, 1, 'one aggregated liquidation row');
+  assert.equal(rows[0].children[0].children[0], '🔴 #META Liquidated Long: $51.2K at $640.00 on ');
 });

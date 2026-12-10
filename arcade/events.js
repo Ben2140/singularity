@@ -18,7 +18,7 @@ function classifyFill(fill) {
   return null;
 }
 
-function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 10000, now = Date.now }) {
+function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 10000, intervalMs = 2000, now = Date.now }) {
   const queue = [];
   let generation = 0, busy = false, nextRequest = 0, checked = 0, matched = 0, failure = '', large = 0, noWallet = 0, notFound = 0, other = 0, dropped = 0;
 
@@ -54,7 +54,7 @@ function createEventClassifier({ fetchFills, onEvent, onStatus, minNotional = 10
     if (busy || !queue.length || now() < nextRequest) return;
     const item = queue.shift(), current = generation;
     busy = true;
-    nextRequest = now() + 2000;
+    nextRequest = now() + intervalMs;
     const publish = (trade, event, fill, user) => {
       matched++;
       onEvent({ ...event, coin: trade.coin, price: Number(fill.px), time: Number(fill.time) || trade.time, user });

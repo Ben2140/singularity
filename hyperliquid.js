@@ -161,7 +161,7 @@ function renderMarkets() {
   const combined = new Map();
   for (const [source, state] of Object.entries(sources)) {
     for (const record of state.records) {
-      if (Date.now() - record.end > 3 * MINUTE_MS) continue;
+      if (Date.now() - record.end > 6 * MINUTE_MS) continue;
       const coin = assetLabel(record.coin);
       const item = combined.get(coin) || { coin, count: 0 };
       item.count += record.count;
@@ -210,12 +210,8 @@ async function refreshMarkets() {
       console.warn(`${name} market data unavailable`, error);
       state = { records: [], total: 0, scanned: 0, status: 'UNAVAILABLE' };
     }
-    for (const [otherName, other] of Object.entries(sources)) {
-      if (otherName !== name && other.records.some(record => record.end !== end)) {
-        sources[otherName] = { records: [], total: 0, scanned: 0, status: 'WAITING' };
-      }
-    }
-    sources[name] = state;
+    // Keep the previous rows on screen until fresh data arrives instead of blanking the table.
+    sources[name] = state.records.length || !sources[name].records.length ? state : { ...sources[name], status: 'STALE' };
     renderMarkets();
   }));
   refreshing = false;
