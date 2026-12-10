@@ -11,7 +11,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(html, /src="hyperliquid\.js\?v=6"/);
-  assert.match(html, /src="feeds\.js\?v=3"/);
+  assert.match(html, /src="feeds\.js\?v=4"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -163,4 +163,71 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   await new Promise(setImmediate);
   assert.equal(element('#news-list').children.length, 2, 'only headlines mentioning top markets remain');
   assert.equal(element('#news-count').textContent, '02');
+});
+
+test('social aggregates and filters possible calls, and reports failed sources', async () => {
+  function node() {
+    return {
+      textContent: '', children: [], dataset: {}, handlers: {}, attributes: {},
+      classList: { toggle() {} },
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = items; },
+      querySelector() { return null; },
+      addEventListener(name, callback) { this.handlers[name] = callback; },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      set innerHTML(value) { this.html = value; },
+      get content() { return { textContent: this.html || '' }; }
+    };
+  }
+  const elements = new Map(), filters = ['all', 'bullish', 'bearish'].map((mood) => {
+    const button = node();
+    button.dataset.social = mood;
+    return button;
+  });
+  function element(selector) {
+    if (!elements.has(selector)) elements.set(selector, node());
+    return elements.get(selector);
+  }
+  const context = vm.createContext({
+    document: { querySelector: element, querySelectorAll: () => filters, createElement: node },
+    fetch: async () => { throw new Error('offline'); },
+    AbortSignal, URL, console, setInterval() {}
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
+  await new Promise(setImmediate);
+  assert.equal(element('#flow-state').textContent, 'UNAVAILABLE');
+
+  const now = Date.now();
+  const post = (title, link, age = 0) => ({ title, link, pubDate: new Date(now - age).toISOString(), author: 'trader' });
+  context.redditPosts = [
+    post('Buying BTC here', 'https://www.reddit.com/r/BitcoinMarkets/comments/1/'),
+    post('Short ETH', 'https://www.reddit.com/r/BitcoinMarkets/comments/2/'),
+    post('Not buying Bitcoin', 'https://www.reddit.com/r/BitcoinMarkets/comments/3/'),
+    post('BTC long or short?', 'https://www.reddit.com/r/BitcoinMarkets/comments/4/'),
+    post('Buying BTC', 'https://evil.example/5'),
+    post('Buying BTC', 'https://www.reddit.com/r/BitcoinMarkets/comments/6/', 25 * 60 * 60 * 1000)
+  ];
+  context.telegramPosts = [post('Selling SOL', 'https://t.me/trad_fin/7')];
+  vm.runInContext(`
+    fetchFeed = async (url) => {
+      if (url.includes('CryptoCurrency')) throw new Error('offline');
+      return redditPosts.concat(redditPosts[0]);
+    };
+    fetchTelegram = async (channel) => channel === 'trad_fin' ? telegramPosts : [];
+  `, context);
+  await vm.runInContext('loadSocial()', context);
+  assert.equal(element('#flow-state').textContent, 'PARTIAL');
+  assert.match(element('#social-status').textContent, /r\/CryptoCurrency/);
+  assert.equal(element('#trade-list').children.length, 3, 'deduplicates and excludes ambiguous, unsafe, and old posts');
+  filters[2].handlers.click();
+  assert.equal(element('#trade-list').children.length, 2);
+  assert.equal(filters[2].attributes['aria-pressed'], 'true');
+  assert.equal(filters[0].attributes['aria-pressed'], 'false');
+  assert.match(element('#trade-list').children[0].children[0].children[2].textContent, /SHORT \/ SELL/);
+
+  vm.runInContext(`fetchFeed = fetchTelegram = async () => { throw new Error('offline'); }`, context);
+  await vm.runInContext('loadSocial()', context);
+  assert.equal(element('#flow-state').textContent, 'UNAVAILABLE');
+  assert.match(element('#social-status').textContent, /previous results/);
+  assert.equal(element('#trade-list').children.length, 2);
 });

@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09130f">
-  <meta name="description" content="A simple view of Hyperliquid markets, crypto headlines, and social discussion.">
+  <meta name="description" content="A simple view of Hyperliquid markets, crypto headlines, and possible social trading calls.">
   <title>Wickbreaker — Market Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=4">
+  <link rel="stylesheet" href="dashboard.css?v=5">
   <script src="hyperliquid.js?v=6" defer></script>
-  <script src="feeds.js?v=3" defer></script>
+  <script src="feeds.js?v=4" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -67,12 +67,18 @@
         <section class="panel social-panel" aria-labelledby="social-title">
           <header class="panel-header">
             <div><p class="panel-kicker"><span>03</span> THE CONVERSATION</p><h2 id="social-title">Social <span>↗</span></h2></div>
-            <div class="badge social-badge">REDDIT · <span id="flow-state">CONNECTING</span></div>
+            <div class="badge social-badge"><span id="flow-state">CONNECTING</span></div>
           </header>
-          <p class="panel-description">See what the crypto community is talking about.</p>
-          <div class="feed-heading"><span>RECENT POSTS</span><span>REDDIT</span></div>
+          <p class="panel-description">Possible long and short calls from public social posts.</p>
+          <div class="social-filters" role="group" aria-label="Filter possible social calls">
+            <button type="button" class="social-filter active" data-social="all" aria-pressed="true">ALL</button>
+            <button type="button" class="social-filter" data-social="bullish" aria-pressed="false">LONG / BUY</button>
+            <button type="button" class="social-filter" data-social="bearish" aria-pressed="false">SHORT / SELL</button>
+          </div>
+          <div class="feed-heading"><span>POSSIBLE CALLS · LAST 24H</span><span>NEWEST</span></div>
           <div class="feed-list" id="trade-list" aria-live="polite"><p class="live-empty">Loading social posts…</p></div>
-          <p class="panel-footnote">Public Reddit posts, not verified trading positions.</p>
+          <p class="panel-footnote" id="social-status" role="status">Connecting to public sources…</p>
+          <p class="panel-footnote">Keyword matches in Reddit titles and public Telegram posts from @trad_fin and @unfolded (news channels). These are possible calls, not verified trades or positions; context may be missed. X and Threads require authenticated APIs and are not included. Reddit uses rss2json; Telegram uses public CORS proxies.</p>
         </section>
       </div>
     </main>
