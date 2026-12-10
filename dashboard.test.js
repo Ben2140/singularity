@@ -12,7 +12,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=7"/);
   assert.match(html, /src="feeds\.js\?v=6"/);
-  assert.match(html, /src="liquidations\.js\?v=2"/);
+  assert.match(html, /src="liquidations\.js\?v=3"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -210,6 +210,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   const bitget = sockets.find((socket) => socket.url.includes('bitget')), bybit = sockets.find((socket) => socket.url.includes('bybit'));
   bitget.handlers.open();
   bybit.handlers.open();
+  bybit.handlers.message({ data: JSON.stringify({ op: 'subscribe', success: true, req_id: 'batch:TSLAUSDT,ETHUSDT' }) });
   assert.deepEqual(sent.filter(([url]) => url.includes('bybit')).map(([, message]) => JSON.parse(message).args), [['allLiquidation.TSLAUSDT', 'allLiquidation.ETHUSDT']],
     'Bybit subscribes to USDT symbols by turnover, including stock-linked ones');
   const message = (data) => ({ data: JSON.stringify(data) });
@@ -231,4 +232,60 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   buttons[1].handler();
   assert.equal(list.children.length, 1, 'exchange filter applies');
   assert.equal(buttons[1].attributes['aria-pressed'], 'true');
+});
+
+test('bybit retries a rejected batch per symbol and falls back to a built-in list', async () => {
+  const elements = new Map(), sockets = [], sent = [];
+  const node = () => ({ textContent: '', children: [], dataset: {}, classList: { toggle() {} }, append() {}, replaceChildren() {}, setAttribute() {}, addEventListener() {} });
+  class FakeSocket {
+    constructor(url) { this.url = url; this.readyState = 1; this.handlers = {}; sockets.push(this); }
+    addEventListener(name, callback) { this.handlers[name] = callback; }
+    send(message) { sent.push([this.url, JSON.parse(message)]); }
+  }
+  const context = vm.createContext({
+    document: { querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => [], createElement: node },
+    WebSocket: FakeSocket, AbortSignal, URL, Intl, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
+    fetch: async () => { throw new Error('blocked'); }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
+  for (let i = 0; i < 10; i++) await new Promise(setImmediate);
+  const bybit = sockets.find((socket) => socket.url.includes('bybit'));
+  bybit.handlers.open();
+  const batch = sent.filter(([url]) => url.includes('bybit')).map(([, body]) => body);
+  assert.equal(batch.length, 1, '30 built-in symbols fit one batch');
+  assert.match(batch[0].req_id, /^batch:BTCUSDT,/);
+  bybit.handlers.message({ data: JSON.stringify({ op: 'subscribe', success: false, req_id: batch[0].req_id, ret_msg: 'bad' }) });
+  const singles = sent.filter(([url]) => url.includes('bybit')).slice(1).map(([, body]) => body.req_id);
+  assert.equal(singles.length, 30);
+  assert.equal(singles[0], 'single:BTCUSDT');
+  bybit.handlers.message({ data: JSON.stringify({ op: 'subscribe', success: true, req_id: 'single:BTCUSDT' }) });
+  assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(1 symbols, built-in list\)/);
+});
+
+test('imminent liquidations alert within 0.5% of the live price', async () => {
+  const noop = () => ({ textContent: '', classList: { toggle() {} }, append() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {} });
+  const context = vm.createContext({
+    document: { querySelector: noop, querySelectorAll: () => [], createElement: noop },
+    WebSocket: class { addEventListener() {} send() {} }, AbortSignal, URL, Intl, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
+    fetch: async () => { throw new Error('offline'); }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
+  const asked = [], alerts = [];
+  const pos = (coin, szi, liquidationPx) => ({ position: { coin, szi: String(szi), liquidationPx: String(liquidationPx) } });
+  context.scanner = vm.runInContext('createImminentScanner', context)({
+    fetchState: async (user, dex) => { asked.push([user, dex]); return { assetPositions: [
+      pos('xyz:NVDA', 25000, '125.1882'), pos('xyz:AMD', 500, '100'), pos('xyz:TSLA', -100, '301'), pos('xyz:GOOG', 10, '125.5'), pos('xyz:META', 100000, '299.9')] }; },
+    onAlert: (alert) => alerts.push(alert)
+  });
+  const scanner = context.scanner;
+  scanner.setMark('xyz:NVDA', 125.5); scanner.setMark('xyz:AMD', 125); scanner.setMark('xyz:TSLA', 300); scanner.setMark('xyz:GOOG', 125.5); scanner.setMark('xyz:META', 295);
+  scanner.addUser('0xabc', 'xyz:NVDA', 50000);
+  await scanner.tick();
+  assert.deepEqual(asked, [['0xabc', 'xyz']], 'builder positions are queried with their DEX');
+  assert.deepEqual(alerts.map((alert) => alert.coin).sort(), ['NVDA', 'TSLA'], 'far, passed and sub-$10k positions are skipped');
+  assert.equal(alerts[0].side, 'LONG');
+  scanner.setMark('xyz:NVDA', 125.4);
+  assert.equal(alerts.length, 2, 'cooldown prevents repeat alerts');
 });
