@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=6"/);
-  assert.match(html, /src="feeds\.js\?v=5"/);
-  assert.match(html, /src="liquidations\.js\?v=1"/);
+  assert.match(html, /src="hyperliquid\.js\?v=7"/);
+  assert.match(html, /src="feeds\.js\?v=6"/);
+  assert.match(html, /src="liquidations\.js\?v=2"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -113,7 +113,7 @@ test('combines completed one-minute candles and makes partial results explicit',
   element('#search').value = '';
   vm.runInContext(`sources.Hyperliquid.records = Array.from({length: 12}, (_, i) =>
     ({coin: 'COIN' + i, count: 12 - i, price: 1, end: windowEnd()})); renderMarkets()`, context);
-  assert.equal((element('#ticker-rows').innerHTML.match(/<tr>/g) || []).length, 10);
+  assert.equal((element('#ticker-rows').innerHTML.match(/<tr[ >]/g) || []).length, 10);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /COIN10/);
   element('#search').value = 'COIN10';
   element('#search').handlers.input();
@@ -151,7 +151,7 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.match(decodeURIComponent(vm.runInContext("newsFeedUrl(['BTC', 'TSLA'])", context)), /Bitcoin OR TSLA when:1d/);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
-  assert.equal(element('#breaking-list').children.length, 4, "stale and duplicate stories are dropped");
+  assert.equal(element('#breaking-list').children.length, 5, 'duplicates are dropped and older stories stay visible');
   assert.match(element('#breaking-updated').textContent, /3\/11 sources/);
   const post = (text, time, href) => ({ querySelector: s => s === '.tgme_widget_message_text' ? { textContent: text }
     : { getAttribute: () => href, querySelector: () => ({ getAttribute: () => time }) } });
@@ -221,9 +221,11 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   bybit.handlers.message(message({ topic: 'allLiquidation.ETHUSDT', data: [{ T: now - 1000, s: 'ETHUSDT', S: 'Sell', v: '10', p: '2500' }] }));
   const list = elements.get('#liquidation-list');
   assert.equal(list.children.length, 2, 'sub-$10k and duplicate events are dropped');
-  assert.equal(list.children[0].children[0].children[0].textContent, 'BITGET · TSLA');
-  assert.match(list.children[0].className, /\blong\b/, 'a buy-side position is a liquidated long');
-  assert.match(list.children[1].children[1].children[0], /^SHORT liquidated/);
+  const line = (row) => row.children[0].children;
+  assert.equal(line(list.children[0])[0], '🔴 #TSLA Liquidated Long: $15K at $300.00 on ');
+  assert.equal(line(list.children[0])[1].textContent, 'BitGet');
+  assert.match(line(list.children[0])[1].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
+  assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at $2,500.00 on ');
   assert.equal(elements.get('#liquidation-count').textContent, '02');
   assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · Bitget LIVE/);
   buttons[1].handler();

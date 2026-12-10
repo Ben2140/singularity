@@ -13,10 +13,10 @@ const liqState = {
   status: { Hyperliquid: 'WAITING', Bybit: 'WAITING', Bitget: 'WAITING' },
   note: ''
 };
-const LIQ_LINKS = {
-  Hyperliquid: (coin) => `https://app.hyperliquid.xyz/trade/${encodeURIComponent(coin)}`,
-  Bybit: (coin, symbol) => `https://www.bybit.com/trade/usdt/${encodeURIComponent(symbol)}`,
-  Bitget: (coin, symbol) => `https://www.bitget.com/futures/usdt/${encodeURIComponent(symbol)}`
+const LIQ_EXCHANGES = {
+  Hyperliquid: { label: 'HyperLiquid', url: (coin) => `https://app.hyperliquid.xyz/trade/${encodeURIComponent(coin)}`, referral: '' },
+  Bybit: { label: 'ByBit', url: (coin, symbol) => `https://www.bybit.com/trade/usdt/${encodeURIComponent(symbol)}`, referral: '' },
+  Bitget: { label: 'BitGet', url: (coin, symbol) => `https://www.bitget.com/futures/usdt/${encodeURIComponent(symbol)}`, referral: '' }
 };
 
 function liqNumber(value) {
@@ -63,29 +63,38 @@ function liqRender() {
   liqDom('#flow-state').textContent = live ? `${live}/3 LIVE` : Object.values(liqState.status).every((value) => value === 'WAITING' || value === 'CONNECTING') ? 'CONNECTING' : 'UNAVAILABLE';
   liqDom('#liquidation-status').textContent = `${Object.entries(liqState.status).map(([name, value]) => `${name} ${value}`).join(' · ')}.${liqState.note ? ` ${liqState.note}` : ''}`;
 }
+function liqAmount(value) {
+  const compact = (number, suffix) => `$${Number(number.toFixed(2)).toString()}${suffix}`;
+  if (value >= 1e9) return compact(value / 1e9, 'B');
+  if (value >= 1e6) return compact(value / 1e6, 'M');
+  if (value >= 1e3) return compact(value / 1e3, 'K');
+  return compact(value, '');
+}
+function liqPrice(value) {
+  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
+}
+// Referral codes are appended here once configured per exchange.
+function liqLink(row) {
+  const exchange = LIQ_EXCHANGES[row.exchange];
+  const url = new URL(exchange.url(row.coin, row.symbol));
+  if (exchange.referral) new URLSearchParams(exchange.referral).forEach((value, key) => url.searchParams.set(key, value));
+  return url.href;
+}
 function liqRow(row) {
   const article = document.createElement('article');
   article.className = `liq-row ${row.side === 'LONG' ? 'long' : 'short'}`;
-  const head = document.createElement('div');
-  head.className = 'headline-meta';
-  const tag = document.createElement('b');
-  tag.className = 'category';
-  tag.textContent = `${row.exchange.toUpperCase()} · ${row.coin}`;
+  const line = document.createElement('p');
+  const link = document.createElement('a');
+  link.href = liqLink(row);
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = LIQ_EXCHANGES[row.exchange].label;
+  const side = row.side === 'LONG' ? 'Long' : 'Short';
+  line.append(`${row.side === 'LONG' ? '🔴' : '🟢'} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at ${liqPrice(row.price)} on `, link);
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
   time.textContent = new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  head.append(tag, time);
-  const body = document.createElement('p');
-  const amount = document.createElement('strong');
-  amount.textContent = `$${Math.round(row.notional).toLocaleString('en-US')}`;
-  body.append(`${row.side} liquidated · `, amount, ` at $${row.price.toLocaleString('en-US', { maximumFractionDigits: row.price >= 1 ? 2 : 6 })}`);
-  const link = document.createElement('a');
-  link.className = 'event-coverage';
-  link.href = LIQ_LINKS[row.exchange](row.coin, row.symbol);
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  link.textContent = `Open on ${row.exchange} ↗`;
-  article.append(head, body, link);
+  article.append(line, time);
   return article;
 }
 function addLiquidation(event) {

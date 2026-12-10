@@ -9,11 +9,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=6">
-  <script src="hyperliquid.js?v=6" defer></script>
-  <script src="feeds.js?v=5" defer></script>
+  <link rel="stylesheet" href="dashboard.css?v=7">
+  <script src="hyperliquid.js?v=7" defer></script>
+  <script src="feeds.js?v=6" defer></script>
   <script src="arcade/events.js?v=1" defer></script>
-  <script src="liquidations.js?v=1" defer></script>
+  <script src="liquidations.js?v=2" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -59,11 +59,11 @@
             <span class="count"><b id="news-count">00</b> STORIES</span>
           </header>
           <p class="panel-description">Breaking crypto stories, plus headlines for the top 10 markets.</p>
-          <div class="feed-heading"><span>BREAKING · LAST HOUR</span><span id="breaking-updated">Connecting…</span></div>
+          <div class="feed-heading"><span>BREAKING · LATEST FIRST</span><span id="breaking-updated">Connecting…</span></div>
           <div class="feed-list breaking-list" id="breaking-list" aria-live="polite"><p class="live-empty">Loading breaking news…</p></div>
           <div class="feed-heading"><span>TOP 10 MARKET HEADLINES</span><span id="news-updated">Connecting…</span></div>
           <div class="feed-list" id="news-list" aria-live="polite"><p class="live-empty">Waiting for top markets…</p></div>
-          <p class="panel-footnote">Headlines are matched by title to the markets above. Breaking stories come from X accounts (@tradfi, @DeItaone, @FirstSquawk, @financialjuice, @unusual_whales), the public Telegram channels @trad_fin and @unfolded, Cointelegraph, CoinDesk, Decrypt and Google News. X posts use the unofficial public timeline embed and Telegram pages are read, both through public CORS proxies, so they can be unavailable or rate-limited; RSS goes via rss2json. Replies and reposts are skipped, and sources refresh about every 90 seconds. Open a story to read the source.</p>
+          <p class="panel-footnote">Headlines are matched by title to the markets above. Breaking stories come from X accounts (@tradfi, @DeItaone, @FirstSquawk, @financialjuice, @unusual_whales), the public Telegram channels @trad_fin and @unfolded, Cointelegraph, CoinDesk, Decrypt and Google News. X posts use the unofficial public timeline embed and Telegram pages are read, both through public CORS proxies, so they can be unavailable or rate-limited; RSS goes via rss2json. Replies and reposts are skipped, and sources refresh about every 90 seconds. Stories from the last hour are tagged BREAKING; until newer ones arrive, the most recent older stories stay visible as LATEST. Open a story to read the source.</p>
         </section>
 
         <section class="panel liquidation-panel" aria-labelledby="liquidations-title">
