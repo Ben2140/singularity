@@ -2,7 +2,8 @@
 
 const LIQ_MIN_NOTIONAL = 10000;
 const LIQ_LIMIT = 60;
-const LIQ_HL_MARKETS = 40;
+const LIQ_HL_MARKETS = 100;
+const LIQ_AGG_MS = 5000;
 const LIQ_BYBIT_SYMBOLS = 150;
 const LIQ_IMMINENT_PCT = 0.5;
 const BYBIT_HOSTS = ['api.bybit.com', 'api.bytick.com'];
@@ -14,7 +15,9 @@ const liqState = {
   filter: 'all',
   seen: new Set(),
   status: { Hyperliquid: 'WAITING', Bybit: 'WAITING', Bitget: 'WAITING' },
-  note: ''
+  note: '',
+  counts: { Hyperliquid: 0, Bybit: 0, Bitget: 0 },
+  closeCode: {}
 };
 const LIQ_EXCHANGES = {
   Hyperliquid: { label: 'HyperLiquid', url: (coin) => `https://app.hyperliquid.xyz/trade/${encodeURIComponent(coin)}`, referral: '' },
@@ -64,7 +67,7 @@ function liqRender() {
   liqDom('#liquidation-count').textContent = String(visible.length).padStart(2, '0');
   const live = Object.values(liqState.status).filter((value) => value.startsWith('LIVE')).length;
   liqDom('#flow-state').textContent = live ? `${live}/3 LIVE` : Object.values(liqState.status).every((value) => value === 'WAITING' || value === 'CONNECTING') ? 'CONNECTING' : 'UNAVAILABLE';
-  liqDom('#liquidation-status').textContent = `${Object.entries(liqState.status).map(([name, value]) => `${name} ${value}`).join(' · ')}.${liqState.note ? ` ${liqState.note}` : ''}`;
+  liqDom('#liquidation-status').textContent = `${Object.entries(liqState.status).map(([name, value]) => `${name} ${value}${liqState.counts[name] ? ` · ${liqState.counts[name]} seen` : ''}`).join(' · ')}.${liqState.note ? ` ${liqState.note}` : ''}`;
 }
 function liqAmount(value) {
   const compact = (number, suffix) => `$${Number(number.toFixed(2)).toString()}${suffix}`;
@@ -126,11 +129,11 @@ function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 2000
     let timer, socket;
     const retry = () => {
       clearInterval(timer);
-      liqSetStatus(name, 'RETRYING');
+      liqSetStatus(name, liqState.closeCode[name] ? `RETRYING (code ${liqState.closeCode[name]})` : 'RETRYING');
       setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++));
     };
     try {
-      socket = new WebSocket(url);
+      socket = new WebSocket(typeof url === 'function' ? url(retries) : url);
     } catch (error) {
       console.warn(`${name} liquidation feed unavailable`, error);
       retry();
@@ -153,7 +156,7 @@ function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 2000
       }
       onMessage(payload, socket);
     });
-    socket.addEventListener('close', retry);
+    socket.addEventListener('close', (event) => { liqState.closeCode[name] = event?.code; retry(); });
   }
   connect();
 }
@@ -245,12 +248,28 @@ async function startHyperliquid() {
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
+  // A liquidation is often split across many small fills, so sum them per account and coin.
+  const lastFills = new Map(), reported = new Map();
   const classifier = createEventClassifier({
     minNotional: LIQ_MIN_NOTIONAL,
-    fetchFills: (user, time) => liqHyperliquidInfo({ type: 'userFillsByTime', user, startTime: Math.max(0, time - 5000) }),
+    intervalMs: 1500,
+    fetchFills: async (user, time) => {
+      const fills = await liqHyperliquidInfo({ type: 'userFillsByTime', user, startTime: Math.max(0, time - 5000) });
+      lastFills.set(user.toLowerCase(), fills);
+      if (lastFills.size > 50) lastFills.delete(lastFills.keys().next().value);
+      return fills;
+    },
     onStatus: (text) => { liqState.note = text; liqRender(); },
     onEvent: (event) => {
-      if (event.kind === 'LIQUIDATION') addLiquidation({ exchange: 'Hyperliquid', symbol: event.coin, coin: liqCoin(event.coin), side: event.side, price: event.price, notional: event.notional, time: event.time });
+      if (event.kind !== 'LIQUIDATION') return;
+      const group = `${event.user}:${event.coin}`;
+      if (Date.now() - (reported.get(group) || 0) < 2 * LIQ_AGG_MS) return;
+      const parts = (lastFills.get(event.user) || []).filter((fill) => fill.coin === event.coin && String(fill.liquidation?.liquidatedUser).toLowerCase() === event.user && Math.abs(liqNumber(fill.time) - event.time) <= 2 * LIQ_AGG_MS);
+      const notional = parts.reduce((sum, fill) => sum + liqNumber(fill.px) * liqNumber(fill.sz), 0) || event.notional;
+      const size = parts.reduce((sum, fill) => sum + liqNumber(fill.sz), 0);
+      reported.set(group, Date.now());
+      if (reported.size > 500) reported.delete(reported.keys().next().value);
+      addLiquidation({ exchange: 'Hyperliquid', symbol: event.coin, coin: liqCoin(event.coin), side: event.side, price: size > 0 ? notional / size : event.price, notional, time: event.time });
     }
   });
   classifier.reset();
@@ -260,7 +279,21 @@ async function startHyperliquid() {
     onAlert: (alert) => addLiquidation({ ...alert, exchange: 'Hyperliquid', imminent: true })
   });
   setInterval(() => scanner.tick(), 1000);
-  const seenTrades = new Set();
+  const seenTrades = new Set(), pending = new Map();
+  // Sums a taker's small trades in a market over a short window so split liquidations reach the classifier.
+  function submitTrade(trade) {
+    const taker = trade.side === 'B' ? trade.users?.[0] : trade.side === 'A' ? trade.users?.[1] : null;
+    if (typeof taker !== 'string') { classifier.add(trade); return; }
+    const key = `${taker}:${trade.coin}:${trade.side}`, entry = pending.get(key);
+    if (!entry || trade.time - entry.start > LIQ_AGG_MS) pending.set(key, { start: trade.time, total: trade.notional, best: trade, sent: false });
+    else { entry.total += trade.notional; if (trade.notional > entry.best.notional) entry.best = trade; }
+    const current = pending.get(key);
+    if (!current.sent && current.total >= LIQ_MIN_NOTIONAL) {
+      current.sent = true;
+      classifier.add({ ...current.best, notional: current.total });
+    }
+    if (pending.size > 2000) pending.delete(pending.keys().next().value);
+  }
   liqSocket('Hyperliquid', {
     url: 'wss://api.hyperliquid.xyz/ws',
     heartbeat: JSON.stringify({ method: 'ping' }),
@@ -279,7 +312,7 @@ async function startHyperliquid() {
         if (seenTrades.size > 10000) seenTrades.delete(seenTrades.values().next().value);
         scanner.setMark(trade.coin, price);
         if (price * size >= LIQ_MIN_NOTIONAL) (Array.isArray(trade.users) ? trade.users : []).forEach((user) => scanner.addUser(user, trade.coin, price * size));
-        classifier.add({ tid: trade.tid, coin: trade.coin, side: trade.side, price, notional: price * size, time, users: trade.users });
+        submitTrade({ tid: trade.tid, coin: trade.coin, side: trade.side, price, notional: price * size, time, users: trade.users });
       }
     }
   });
@@ -301,7 +334,7 @@ async function startBybit() {
   let acked = 0, rejected = 0;
   const status = () => liqSetStatus('Bybit', `LIVE (${acked} symbols${source ? `, ${source}` : ''}${rejected ? `, ${rejected} rejected` : ''})`);
   liqSocket('Bybit', {
-    url: 'wss://stream.bybit.com/v5/public/linear',
+    url: (retries) => `wss://${['stream.bybit.com', 'stream.bytick.com'][retries % 2]}/v5/public/linear`,
     heartbeat: JSON.stringify({ op: 'ping' }),
     heartbeatMs: 20000,
     onOpen: (socket) => {
@@ -330,7 +363,9 @@ async function startBybit() {
         status();
         return;
       }
-      parseBybitLiquidations(payload).forEach(addLiquidation);
+      const events = parseBybitLiquidations(payload);
+      liqState.counts.Bybit += events.length;
+      events.forEach(addLiquidation);
     }
   });
 }
@@ -343,7 +378,11 @@ function startBitget() {
       socket.send(JSON.stringify({ op: 'subscribe', args: [{ instType: 'usdt-futures', topic: 'liquidation' }] }));
       liqSetStatus('Bitget', 'LIVE');
     },
-    onMessage: (payload) => parseBitgetLiquidations(payload).forEach(addLiquidation)
+    onMessage: (payload) => {
+      const events = parseBitgetLiquidations(payload);
+      liqState.counts.Bitget += events.length;
+      events.forEach(addLiquidation);
+    }
   });
 }
 
