@@ -131,6 +131,8 @@ function makeNewsItem(item, options = {}) {
   const time = document.createElement('time');
   time.textContent = relativeTime(item.pubDate);
   meta.append(tag, time);
+  article.tagEl = tag;
+  article.timeEl = time;
   const title = document.createElement('h3');
   title.textContent = textOnly(item.title) || 'Untitled headline';
   const source = document.createElement('div');
@@ -174,10 +176,11 @@ async function loadNews() {
     $feeds('#news-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   } catch (error) {
     if (request !== newsRequest) return;
-    if (!list.querySelector('.headline')) showNewsMessage(list, `Media headlines are temporarily unavailable. ${error.message}`);
-    $feeds('#news-updated').textContent = 'Feed unavailable';
+    if (!list.querySelector('.headline')) list.replaceChildren();
+    $feeds('#news-updated').textContent = 'Retrying…';
   }
 }
+let breakingNodes = new Map();
 async function loadBreaking() {
   const list = $feeds('#breaking-list');
   const results = await Promise.allSettled(BREAKING_FEEDS.map((feed) => fetchBreakingSource(feed).then((items) => items.map((item) => ({ item, feed })))));
@@ -192,15 +195,30 @@ async function loadBreaking() {
       return key && !seen.has(key) && seen.add(key);
     }).slice(0, BREAKING_LIMIT);
   if (!loaded.length) {
-    if (!list.querySelector('.headline')) showNewsMessage(list, 'Breaking news sources are temporarily unavailable.');
-    $feeds('#breaking-updated').textContent = 'Feeds unavailable';
+    $feeds('#breaking-updated').textContent = 'Retrying…';
     return;
   }
-  if (fresh.length) list.replaceChildren(...fresh.map((entry) => makeNewsItem(entry.item, { breaking: true, fresh: now - entry.time <= BREAKING_WINDOW_MS, source: entry.feed.name, hosts: entry.feed.hosts })));
-  else showNewsMessage(list, 'No breaking stories available yet.');
+  if (fresh.length) {
+    // Existing stories keep their elements and only new ones slide in, so the list updates without a refresh.
+    const known = breakingNodes, next = new Map(), hadItems = known.size > 0;
+    for (const entry of fresh) {
+      const key = textOnly(entry.item.title).toLowerCase(), isFresh = now - entry.time <= BREAKING_WINDOW_MS;
+      let node = known.get(key);
+      if (node) {
+        node.tagEl.textContent = isFresh ? 'BREAKING' : 'LATEST';
+        node.timeEl.textContent = relativeTime(entry.item.pubDate);
+      } else {
+        node = makeNewsItem(entry.item, { breaking: true, fresh: isFresh, source: entry.feed.name, hosts: entry.feed.hosts });
+        if (hadItems) node.className += ' new-item';
+      }
+      next.set(key, node);
+    }
+    breakingNodes = next;
+    list.replaceChildren(...next.values());
+  } else showNewsMessage(list, 'No breaking stories available yet.');
   const note = loaded.length < results.length ? ` · ${loaded.length}/${results.length} sources` : '';
   $feeds('#breaking-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${note}`;
 }
 loadBreaking();
 setInterval(loadNews, 120000);
-setInterval(loadBreaking, 90000);
+setInterval(loadBreaking, 30000);
