@@ -4,6 +4,9 @@ const LIQ_MIN_NOTIONAL = 10000;
 const LIQ_LIMIT = 60;
 const LIQ_HL_MARKETS = 40;
 const LIQ_BYBIT_SYMBOLS = 150;
+const LIQ_IMMINENT_PCT = 0.5;
+const BYBIT_HOSTS = ['api.bybit.com', 'api.bytick.com'];
+const BYBIT_FALLBACK = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'ADA', 'AVAX', 'LINK', 'SUI', 'LTC', 'BCH', 'DOT', 'TRX', 'NEAR', 'APT', 'ARB', 'OP', 'INJ', 'TON', 'HYPE', 'PEPE', 'WIF', 'AAVE', 'UNI', 'FIL', 'ATOM', 'TIA', 'SEI', 'ENA'].map((coin) => `${coin}USDT`);
 const LIQ_HL_INFO = 'https://api.hyperliquid.xyz/info';
 const liqDom = (selector) => document.querySelector(selector);
 const liqState = {
@@ -70,8 +73,8 @@ function liqAmount(value) {
   if (value >= 1e3) return compact(value / 1e3, 'K');
   return compact(value, '');
 }
-function liqPrice(value) {
-  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
+function liqPrice(value, digits = 2) {
+  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value >= 1 ? digits : 6 })}`;
 }
 // Referral codes are appended here once configured per exchange.
 function liqLink(row) {
@@ -82,7 +85,7 @@ function liqLink(row) {
 }
 function liqRow(row) {
   const article = document.createElement('article');
-  article.className = `liq-row ${row.side === 'LONG' ? 'long' : 'short'}`;
+  article.className = `liq-row ${row.side === 'LONG' ? 'long' : 'short'}${row.imminent ? ' imminent' : ''}`;
   const line = document.createElement('p');
   const link = document.createElement('a');
   link.href = liqLink(row);
@@ -90,7 +93,9 @@ function liqRow(row) {
   link.rel = 'noopener noreferrer';
   link.textContent = LIQ_EXCHANGES[row.exchange].label;
   const side = row.side === 'LONG' ? 'Long' : 'Short';
-  line.append(`${row.side === 'LONG' ? '🔴' : '🟢'} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at ${liqPrice(row.price)} on `, link);
+  const dot = row.side === 'LONG' ? '🔴' : '🟢';
+  if (row.imminent) line.append(`⚠️ ${dot} #${row.coin} Imminent ${side} Liquidation: ${liqAmount(row.notional)} @ ${Number(row.distance.toFixed(2))}% away (liq: ${liqPrice(row.liquidationPrice, 4)}) `, link);
+  else line.append(`${dot} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at ${liqPrice(row.price)} on `, link);
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
   time.textContent = new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -99,7 +104,7 @@ function liqRow(row) {
 }
 function addLiquidation(event) {
   if (!event || !(event.notional >= LIQ_MIN_NOTIONAL) || Date.now() - event.time > 5 * 60000) return;
-  const key = `${event.exchange}:${event.symbol}:${event.side}:${event.price}:${Math.round(event.notional)}:${event.time}`;
+  const key = event.imminent ? `imminent:${event.user}:${event.symbol}:${Math.floor(event.time / 300000)}` : `${event.exchange}:${event.symbol}:${event.side}:${event.price}:${Math.round(event.notional)}:${event.time}`;
   if (liqState.seen.has(key)) return;
   liqState.seen.add(key);
   if (liqState.seen.size > 2000) liqState.seen.delete(liqState.seen.values().next().value);
@@ -114,7 +119,7 @@ function liqSetStatus(name, value) {
 }
 
 // Reconnecting WebSocket with exponential backoff; `setup` runs on every open and may return a heartbeat message.
-function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 25000, isPong }) {
+function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 20000, isPong, onError }) {
   let retries = 0;
   function connect() {
     liqSetStatus(name, 'CONNECTING');
@@ -141,6 +146,7 @@ function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 2500
       let payload;
       try { payload = JSON.parse(message.data); } catch (error) { return; }
       if (payload.event === 'error' || (payload.op === 'subscribe' && payload.success === false)) {
+        if (onError?.(payload, socket)) return;
         liqSetStatus(name, 'SUBSCRIPTION FAILED');
         console.warn(`${name} liquidation subscription failed`, payload);
         return;
@@ -176,6 +182,60 @@ async function discoverHyperliquidMarkets() {
   if (!markets.length) throw new Error('No eligible markets');
   return markets.sort((a, b) => b.volume - a.volume).slice(0, LIQ_HL_MARKETS).map((market) => market.coin);
 }
+// Samples accounts behind large trades and alerts when a position nears its liquidation price. A partial, estimated view.
+function createImminentScanner({ fetchState, onAlert, now = Date.now }) {
+  const MAX_QUEUE = 100, FRESH_MS = 60000, COOLDOWN_MS = 300000;
+  const queue = new Map(), snapshots = new Map(), marks = new Map(), alerted = new Map();
+  let busy = false;
+  const dexOf = (coin) => (String(coin).includes(':') ? String(coin).split(':')[0] : '');
+  function addUser(user, coin, notional = 0) {
+    if (!user) return;
+    const key = `${user}|${dexOf(coin)}`;
+    if (queue.has(key) || snapshots.has(key) && now() - snapshots.get(key).time < FRESH_MS) return;
+    if (queue.size >= MAX_QUEUE) {
+      const smallest = [...queue].reduce((a, b) => (b[1] < a[1] ? b : a));
+      if (smallest[1] >= notional) return;
+      queue.delete(smallest[0]);
+    }
+    queue.set(key, notional);
+  }
+  function check(key) {
+    const snapshot = snapshots.get(key);
+    if (!snapshot || now() - snapshot.time > FRESH_MS) return;
+    for (const position of snapshot.positions) {
+      const mark = marks.get(position.coin);
+      if (!mark || now() - mark.time > FRESH_MS) continue;
+      const distance = Math.abs(mark.price - position.liquidationPx) / mark.price * 100;
+      const passed = position.size > 0 ? mark.price < position.liquidationPx : mark.price > position.liquidationPx;
+      const notional = Math.abs(position.size) * mark.price;
+      const id = `${snapshot.user}:${position.coin}`;
+      if (passed || distance > LIQ_IMMINENT_PCT || notional < LIQ_MIN_NOTIONAL || now() - (alerted.get(id) || 0) < COOLDOWN_MS) continue;
+      alerted.set(id, now());
+      onAlert({ user: snapshot.user, symbol: position.coin, coin: liqCoin(position.coin), side: position.size > 0 ? 'LONG' : 'SHORT', price: mark.price, notional, distance, liquidationPrice: position.liquidationPx, time: now() });
+    }
+  }
+  function setMark(coin, price) {
+    if (!(price > 0)) return;
+    marks.set(coin, { price, time: now() });
+    for (const key of snapshots.keys()) if (dexOf(coin) === key.split('|')[1]) check(key);
+  }
+  async function tick() {
+    if (busy || !queue.size) return;
+    const [key] = [...queue].reduce((a, b) => (b[1] > a[1] ? b : a));
+    queue.delete(key);
+    const [user, dex] = key.split('|');
+    busy = true;
+    try {
+      const state = await fetchState(user, dex);
+      const positions = (state?.assetPositions || []).map((item) => item.position).filter((position) => position && liqNumber(position.liquidationPx) > 0 && liqNumber(position.szi) !== 0)
+        .map((position) => ({ coin: position.coin, size: liqNumber(position.szi), liquidationPx: liqNumber(position.liquidationPx) }));
+      snapshots.set(key, { user, positions, time: now() });
+      if (snapshots.size > 300) snapshots.delete(snapshots.keys().next().value);
+      check(key);
+    } catch (error) { console.warn('Imminent liquidation scan failed', error); } finally { busy = false; }
+  }
+  return { addUser, setMark, tick };
+}
 async function startHyperliquid() {
   let coins;
   for (let delay = 5000; ; delay = Math.min(60000, delay * 2)) {
@@ -195,6 +255,11 @@ async function startHyperliquid() {
   });
   classifier.reset();
   setInterval(() => classifier.tick(), 500);
+  const scanner = createImminentScanner({
+    fetchState: (user, dex) => liqHyperliquidInfo(dex ? { type: 'clearinghouseState', user, dex } : { type: 'clearinghouseState', user }),
+    onAlert: (alert) => addLiquidation({ ...alert, exchange: 'Hyperliquid', imminent: true })
+  });
+  setInterval(() => scanner.tick(), 1000);
   const seenTrades = new Set();
   liqSocket('Hyperliquid', {
     url: 'wss://api.hyperliquid.xyz/ws',
@@ -212,38 +277,61 @@ async function startHyperliquid() {
         if (!(price > 0 && size > 0) || time < Date.now() - 15000 || seenTrades.has(id)) continue;
         seenTrades.add(id);
         if (seenTrades.size > 10000) seenTrades.delete(seenTrades.values().next().value);
+        scanner.setMark(trade.coin, price);
+        if (price * size >= LIQ_MIN_NOTIONAL) (Array.isArray(trade.users) ? trade.users : []).forEach((user) => scanner.addUser(user, trade.coin, price * size));
         classifier.add({ tid: trade.tid, coin: trade.coin, side: trade.side, price, notional: price * size, time, users: trade.users });
       }
     }
   });
 }
-async function startBybit() {
-  let symbols;
-  for (let delay = 5000; ; delay = Math.min(60000, delay * 2)) {
+async function loadBybitSymbols() {
+  for (const host of BYBIT_HOSTS) {
     try {
-      const response = await liqJSON('https://api.bybit.com/v5/market/tickers?category=linear');
+      const response = await liqJSON(`https://${host}/v5/market/tickers?category=linear`);
       if (response?.retCode !== 0 || !Array.isArray(response.result?.list)) throw new Error('Unexpected ticker response');
-      symbols = response.result.list.filter((item) => /USDT$/.test(item.symbol) && liqNumber(item.turnover24h) > 0)
+      const symbols = response.result.list.filter((item) => /USDT$/.test(item.symbol) && liqNumber(item.turnover24h) > 0)
         .sort((a, b) => liqNumber(b.turnover24h) - liqNumber(a.turnover24h)).slice(0, LIQ_BYBIT_SYMBOLS).map((item) => item.symbol);
-      if (!symbols.length) throw new Error('No eligible symbols');
-      break;
-    } catch (error) {
-      console.warn('Bybit symbols unavailable', error);
-      liqSetStatus('Bybit', 'UNAVAILABLE');
-      await new Promise((resolve) => setTimeout(resolve, delay));
-    }
+      if (symbols.length) return { symbols, source: '' };
+    } catch (error) { console.warn(`Bybit symbols unavailable from ${host}`, error); }
   }
+  return { symbols: BYBIT_FALLBACK, source: 'built-in list' };
+}
+async function startBybit() {
+  const { symbols, source } = await loadBybitSymbols();
+  let acked = 0, rejected = 0;
+  const status = () => liqSetStatus('Bybit', `LIVE (${acked} symbols${source ? `, ${source}` : ''}${rejected ? `, ${rejected} rejected` : ''})`);
   liqSocket('Bybit', {
     url: 'wss://stream.bybit.com/v5/public/linear',
     heartbeat: JSON.stringify({ op: 'ping' }),
+    heartbeatMs: 20000,
     onOpen: (socket) => {
-      // Bybit accepts at most 10 topics per subscribe request.
-      for (let i = 0; i < symbols.length; i += 10) {
-        socket.send(JSON.stringify({ op: 'subscribe', args: symbols.slice(i, i + 10).map((symbol) => `allLiquidation.${symbol}`) }));
+      acked = 0;
+      rejected = 0;
+      liqSetStatus('Bybit', 'SUBSCRIBING');
+      for (let i = 0; i < symbols.length; i += 50) {
+        const batch = symbols.slice(i, i + 50);
+        socket.send(JSON.stringify({ op: 'subscribe', req_id: `batch:${batch.join(',')}`, args: batch.map((symbol) => `allLiquidation.${symbol}`) }));
       }
-      liqSetStatus('Bybit', `LIVE (${symbols.length} symbols)`);
     },
-    onMessage: (payload) => parseBybitLiquidations(payload).forEach(addLiquidation)
+    // A rejected batch is retried one symbol at a time so a single bad symbol cannot drop the rest.
+    onError: (payload, socket) => {
+      const id = String(payload.req_id || '');
+      if (id.startsWith('batch:')) {
+        for (const symbol of id.slice(6).split(',')) socket.send(JSON.stringify({ op: 'subscribe', req_id: `single:${symbol}`, args: [`allLiquidation.${symbol}`] }));
+        return true;
+      }
+      if (id.startsWith('single:')) { rejected++; status(); return true; }
+      return false;
+    },
+    onMessage: (payload) => {
+      if (payload.op === 'subscribe' && payload.success) {
+        const id = String(payload.req_id || '');
+        acked += id.startsWith('batch:') ? id.slice(6).split(',').length : 1;
+        status();
+        return;
+      }
+      parseBybitLiquidations(payload).forEach(addLiquidation);
+    }
   });
 }
 function startBitget() {
