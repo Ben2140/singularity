@@ -90,7 +90,7 @@ async function loadHyperliquid(end) {
     return response[0].universe.map((asset, index) => {
       const context = response[1][index] || {};
       const mark = Number(context.markPx), previous = Number(context.prevDayPx);
-      return { symbol: asset.name, coin: asset.name, price: mark, volume: Number(context.dayNtlVlm), change: previous > 0 ? (mark / previous - 1) * 100 : null };
+      return { symbol: asset.name, coin: asset.name, price: mark, volume: Number(context.dayNtlVlm), previous, change: previous > 0 ? (mark / previous - 1) * 100 : null };
     }).filter(item => typeof item.symbol === 'string' && Number.isFinite(item.price) && item.price > 0 && Number.isFinite(item.volume) && item.volume >= 0);
   });
   discoveryPartial ||= markets.length !== dexes.length;
@@ -127,6 +127,36 @@ async function loadBinance(end) {
   });
   return { records, total: candidates.length };
 }
+function flash(cell, direction) {
+  cell.classList.remove('flash-up', 'flash-down');
+  void cell.offsetWidth;
+  cell.classList.add(direction > 0 ? 'flash-up' : 'flash-down');
+}
+// Updates existing rows in place so live changes animate instead of rebuilding the table.
+function patchRows(tbody, html) {
+  if (!tbody.children || typeof document.createElement !== 'function') { tbody.innerHTML = html; return; }
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const existing = new Map([...tbody.children].map(row => [row.dataset.coin, row]));
+  [...template.content.children].forEach((next, index) => {
+    const row = existing.get(next.dataset.coin);
+    existing.delete(next.dataset.coin);
+    if (!row) { tbody.insertBefore(next, tbody.children[index] || null); return; }
+    [...next.children].forEach((cell, column) => {
+      const current = row.children[column];
+      if (column === 0) return;
+      const before = Number(current.dataset.value), after = Number(cell.dataset.value);
+      if (current.textContent !== cell.textContent) current.textContent = cell.textContent;
+      if (current.className.replace(/ flash-(up|down)/g, '') !== cell.className) current.className = cell.className;
+      if (cell.dataset.value !== undefined) {
+        current.dataset.value = cell.dataset.value;
+        if (Number.isFinite(before) && after !== before) flash(current, after - before);
+      }
+    });
+    if (tbody.children[index] !== row) tbody.insertBefore(row, tbody.children[index] || null);
+  });
+  existing.forEach(row => row.remove());
+}
 function renderMarkets() {
   const combined = new Map();
   for (const [source, state] of Object.entries(sources)) {
@@ -149,13 +179,13 @@ function renderMarkets() {
   }
   const query = $('#search').value.trim().toLowerCase();
   const visible = all.slice(0, DISPLAY_LIMIT).filter(item => item.coin.toLowerCase().includes(query));
-  $('#ticker-rows').innerHTML = visible.map(item => {
+  patchRows($('#ticker-rows'), visible.map(item => {
     const icon = /^[a-z0-9]+$/i.test(item.coin) ? `<img src="https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@master/32/color/${item.coin.toLowerCase()}.png" alt="" loading="lazy">` : '';
     const initial = item.coin.slice(0, 1).toUpperCase();
     const change = percent(item.record.change);
-    return `<tr><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell">${price(item.record.price)}</td><td class="right mono change-cell${change.className}">${change.text}</td></tr>`;
-  }).join('');
-  $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove()));
+    return `<tr data-coin="${escapeHTML(item.coin)}"><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell" data-value="${item.record.price}">${price(item.record.price)}</td><td class="right mono change-cell${change.className}">${change.text}</td></tr>`;
+  }).join(''));
+  $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove(), { once: true }));
   $('#empty').hidden = visible.length > 0 || all.length === 0;
   $('#market-loading').hidden = all.length > 0;
   $('#market-loading').textContent = refreshing ? 'Loading exchange candles…' : 'No current candle counts available. Retrying…';
@@ -192,6 +222,58 @@ async function refreshMarkets() {
   $('#market-updated').textContent = `UPDATED ${new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }).format(new Date())} UTC`;
   renderMarkets();
 }
+// Live prices and 24h changes between candle refreshes; cell changes are throttled to one render per second.
+let liveTimer = null;
+function scheduleLiveRender() {
+  if (liveTimer) return;
+  liveTimer = setTimeout(() => { liveTimer = null; renderMarkets(); }, 1000);
+}
+function liveStream(url, onOpen, onMessage) {
+  if (typeof WebSocket !== 'function') return;
+  let retries = 0, heartbeat;
+  const connect = () => {
+    let socket;
+    const retry = () => { clearInterval(heartbeat); setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++)); };
+    try { socket = new WebSocket(url); } catch (error) { retry(); return; }
+    socket.addEventListener('open', () => { retries = 0; heartbeat = onOpen(socket); });
+    socket.addEventListener('message', event => {
+      try { if (onMessage(JSON.parse(event.data))) scheduleLiveRender(); } catch (error) { /* ignore malformed frames */ }
+    });
+    socket.addEventListener('close', retry);
+  };
+  connect();
+}
+function startLivePrices() {
+  liveStream('wss://api.hyperliquid.xyz/ws', socket => {
+    socket.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'allMids' } }));
+    return setInterval(() => { if (socket.readyState === 1) socket.send(JSON.stringify({ method: 'ping' })); }, 30000);
+  }, message => {
+    const mids = message.channel === 'allMids' ? message.data?.mids : null;
+    if (!mids) return false;
+    let changed = false;
+    for (const record of sources.Hyperliquid.records) {
+      const mid = Number(mids[record.coin]);
+      if (!(mid > 0) || mid === record.price) continue;
+      record.price = mid;
+      if (record.previous > 0) record.change = (mid / record.previous - 1) * 100;
+      changed = true;
+    }
+    return changed;
+  });
+  liveStream('wss://fstream.binance.com/ws/!miniTicker@arr', () => null, message => {
+    if (!Array.isArray(message)) return false;
+    const records = new Map(sources.Binance.records.map(record => [record.symbol, record]));
+    let changed = false;
+    for (const ticker of message) {
+      const record = records.get(ticker?.s), last = Number(ticker?.c), open = Number(ticker?.o);
+      if (!record || !(last > 0) || last === record.price) continue;
+      record.price = last;
+      if (open > 0) record.change = (last / open - 1) * 100;
+      changed = true;
+    }
+    return changed;
+  });
+}
 $('#search').addEventListener('input', renderMarkets);
 document.addEventListener('keydown', event => {
   if (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) { event.preventDefault(); $('#search').focus(); }
@@ -202,6 +284,7 @@ function updateClock() {
 }
 updateClock();
 refreshMarkets();
+startLivePrices();
 setInterval(updateClock, 1000);
 setInterval(renderMarkets, 15000);
 setInterval(refreshMarkets, REFRESH_MS);

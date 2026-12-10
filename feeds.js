@@ -127,7 +127,7 @@ function makeNewsItem(item, options = {}) {
   meta.className = 'headline-meta';
   const tag = document.createElement('b');
   tag.className = 'category';
-  tag.textContent = options.breaking ? 'BREAKING' : (options.symbols || []).join(' · ') || 'MEDIA';
+  tag.textContent = options.breaking ? (options.fresh ? 'BREAKING' : 'LATEST') : (options.symbols || []).join(' · ') || 'MEDIA';
   const time = document.createElement('time');
   time.textContent = relativeTime(item.pubDate);
   meta.append(tag, time);
@@ -185,7 +185,7 @@ async function loadBreaking() {
   const seen = new Set(), now = Date.now();
   const fresh = loaded.flatMap((result) => result.value)
     .map((entry) => ({ ...entry, time: parseFeedDate(entry.item.pubDate).getTime() }))
-    .filter((entry) => Number.isFinite(entry.time) && now - entry.time <= BREAKING_WINDOW_MS && entry.time <= now + 60000)
+    .filter((entry) => Number.isFinite(entry.time) && entry.time <= now + 60000)
     .sort((a, b) => b.time - a.time)
     .filter((entry) => {
       const key = textOnly(entry.item.title).toLowerCase();
@@ -196,8 +196,8 @@ async function loadBreaking() {
     $feeds('#breaking-updated').textContent = 'Feeds unavailable';
     return;
   }
-  if (fresh.length) list.replaceChildren(...fresh.map((entry) => makeNewsItem(entry.item, { breaking: true, source: entry.feed.name, hosts: entry.feed.hosts })));
-  else showNewsMessage(list, 'No breaking stories in the last hour.');
+  if (fresh.length) list.replaceChildren(...fresh.map((entry) => makeNewsItem(entry.item, { breaking: true, fresh: now - entry.time <= BREAKING_WINDOW_MS, source: entry.feed.name, hosts: entry.feed.hosts })));
+  else showNewsMessage(list, 'No breaking stories available yet.');
   const note = loaded.length < results.length ? ` · ${loaded.length}/${results.length} sources` : '';
   $feeds('#breaking-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${note}`;
 }
