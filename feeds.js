@@ -3,6 +3,8 @@ const NEWS_LIMIT = 18;
 const BREAKING_LIMIT = 6;
 const BREAKING_WINDOW_MS = 60 * 60 * 1000;
 const BREAKING_FEEDS = [
+  { name: 'TradFi (Telegram)', telegram: 'trad_fin', hosts: ['t.me'] },
+  { name: 'Unfolded (Telegram)', telegram: 'unfolded', hosts: ['t.me'] },
   { name: 'Cointelegraph', url: 'https://cointelegraph.com/rss', hosts: ['cointelegraph.com'] },
   { name: 'CoinDesk', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/', hosts: ['coindesk.com'] },
   { name: 'Decrypt', url: 'https://decrypt.co/feed', hosts: ['decrypt.co'] },
@@ -60,6 +62,32 @@ async function fetchFeed(feedUrl) {
   const data = await response.json();
   if (data.status !== 'ok' || !Array.isArray(data.items)) throw new Error(data.message || 'Feed is unavailable');
   return data.items;
+}
+const TELEGRAM_PROXIES = ['https://api.allorigins.win/raw?url=', 'https://corsproxy.io/?url='];
+function parseTelegramPosts(doc) {
+  return [...doc.querySelectorAll('.tgme_widget_message')].map((message) => {
+    const text = (message.querySelector('.tgme_widget_message_text')?.textContent || '').replace(/\s+/g, ' ').trim();
+    const date = message.querySelector('.tgme_widget_message_date');
+    return {
+      title: text.length > 240 ? `${text.slice(0, 237)}…` : text,
+      pubDate: date?.querySelector('time')?.getAttribute('datetime') || '',
+      link: date?.getAttribute('href') || ''
+    };
+  }).filter((post) => post.title && post.pubDate);
+}
+async function fetchTelegram(channel) {
+  const target = encodeURIComponent(`https://t.me/s/${encodeURIComponent(channel)}`);
+  let failure;
+  for (const proxy of TELEGRAM_PROXIES) {
+    try {
+      const response = await fetch(`${proxy}${target}`, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error(`Telegram request failed (${response.status})`);
+      const posts = parseTelegramPosts(new DOMParser().parseFromString(await response.text(), 'text/html'));
+      if (!posts.length) throw new Error('No public posts found');
+      return posts;
+    } catch (error) { failure = error; }
+  }
+  throw failure;
 }
 function makeNewsItem(item, options = {}) {
   const article = document.createElement('article');
@@ -121,7 +149,7 @@ async function loadNews() {
 }
 async function loadBreaking() {
   const list = $feeds('#breaking-list');
-  const results = await Promise.allSettled(BREAKING_FEEDS.map((feed) => fetchFeed(feed.url).then((items) => items.map((item) => ({ item, feed })))));
+  const results = await Promise.allSettled(BREAKING_FEEDS.map((feed) => (feed.telegram ? fetchTelegram(feed.telegram) : fetchFeed(feed.url)).then((items) => items.map((item) => ({ item, feed })))));
   const loaded = results.filter((result) => result.status === 'fulfilled');
   const seen = new Set(), now = Date.now();
   const fresh = loaded.flatMap((result) => result.value)
@@ -221,5 +249,5 @@ document.querySelectorAll('.social-filter').forEach((button) => button.addEventL
 loadBreaking();
 loadSocial();
 setInterval(loadNews, 120000);
-setInterval(loadBreaking, 180000);
+setInterval(loadBreaking, 90000);
 setInterval(loadSocial, 90000);

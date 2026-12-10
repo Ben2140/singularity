@@ -11,7 +11,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(html, /src="hyperliquid\.js\?v=6"/);
-  assert.match(html, /src="feeds\.js\?v=2"/);
+  assert.match(html, /src="feeds\.js\?v=3"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -150,7 +150,14 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   await new Promise(setImmediate);
   await new Promise(setImmediate);
   assert.equal(element('#breaking-list').children.length, 4, "stale and duplicate stories are dropped");
-  assert.match(element('#breaking-updated').textContent, /3\/4 sources/);
+  assert.match(element('#breaking-updated').textContent, /3\/6 sources/);
+  const post = (text, time, href) => ({ querySelector: s => s === '.tgme_widget_message_text' ? { textContent: text }
+    : { getAttribute: () => href, querySelector: () => ({ getAttribute: () => time }) } });
+  const parsed = vm.runInContext('parseTelegramPosts', context)({ querySelectorAll: () => [
+    post('  Fed  holds\n rates ', '2026-12-10T15:00:00+00:00', 'https://t.me/trad_fin/1'), post('', 'x', 'y')] });
+  assert.equal(parsed.length, 1, 'empty media-only posts are skipped');
+  assert.equal(parsed[0].title, 'Fed holds rates');
+  assert.equal(parsed[0].link, 'https://t.me/trad_fin/1');
   context.onTopAssets(['BTC', 'TSLA']);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
