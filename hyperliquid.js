@@ -2,9 +2,10 @@
 
 const HL_INFO = 'https://api.hyperliquid.xyz/info';
 const BINANCE_API = 'https://fapi.binance.com';
-const CANDLE_MS = 15 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const WINDOW_MINUTES = 15;
 const SCAN_LIMIT = 50;
-const DISPLAY_LIMIT = 25;
+const DISPLAY_LIMIT = 10;
 const REFRESH_MS = 60000;
 const $ = selector => document.querySelector(selector);
 const sources = {
@@ -19,13 +20,25 @@ function escapeHTML(value) {
 function price(value) {
   return `$${value.toLocaleString('en-US', { minimumFractionDigits: value >= 1 ? 2 : 4, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
 }
-function candleStart() {
-  return Math.floor(Date.now() / CANDLE_MS) * CANDLE_MS;
+function windowEnd() {
+  return Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS;
 }
 function tradeCount(value) {
   if (value === null || value === '' || value === undefined) return null;
   const count = Number(value);
   return Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+function sumCandles(candles, end, getTime, getCount) {
+  const counts = new Map();
+  for (const candle of candles) {
+    const time = Number(getTime(candle));
+    const count = tradeCount(getCount(candle));
+    if (time >= end - WINDOW_MINUTES * MINUTE_MS && time < end && time % MINUTE_MS === 0 && count !== null) {
+      counts.set(time, count);
+    }
+  }
+  if (counts.size !== WINDOW_MINUTES) return null;
+  return [...counts.values()].reduce((sum, count) => sum + count, 0);
 }
 async function getJSON(url, options = {}) {
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15000) });
@@ -51,7 +64,7 @@ async function scanCandidates(candidates, load) {
   }));
   return records;
 }
-async function loadHyperliquid() {
+async function loadHyperliquid(end) {
   const response = await hlInfo({ type: 'metaAndAssetCtxs' });
   if (!Array.isArray(response?.[0]?.universe) || !Array.isArray(response[1])) throw new Error('Unexpected market response');
   const candidates = response[0].universe.map((asset, index) => {
@@ -61,16 +74,14 @@ async function loadHyperliquid() {
     .sort((a, b) => b.volume - a.volume).slice(0, SCAN_LIMIT);
   if (!candidates.length) throw new Error('No eligible perpetual markets');
   const records = await scanCandidates(candidates, async market => {
-    const now = Date.now(), start = Math.floor(now / CANDLE_MS) * CANDLE_MS;
-    const candles = await hlInfo({ type: 'candleSnapshot', req: { coin: market.coin, interval: '15m', startTime: start, endTime: now } });
+    const candles = await hlInfo({ type: 'candleSnapshot', req: { coin: market.coin, interval: '1m', startTime: end - WINDOW_MINUTES * MINUTE_MS, endTime: end - 1 } });
     if (!Array.isArray(candles)) throw new Error('Unexpected candle response');
-    const candle = candles.find(item => Number(item.t) === start);
-    const count = tradeCount(candle?.n);
-    return count === null ? null : { ...market, count, candle: start };
+    const count = sumCandles(candles, end, item => item.t, item => item.n);
+    return count === null ? null : { ...market, count, end };
   });
   return { records, total: candidates.length };
 }
-async function loadBinance() {
+async function loadBinance(end) {
   const [info, tickers] = await Promise.all([
     getJSON(`${BINANCE_API}/fapi/v1/exchangeInfo`),
     getJSON(`${BINANCE_API}/fapi/v1/ticker/24hr`)
@@ -86,20 +97,18 @@ async function loadBinance() {
     .sort((a, b) => b.volume - a.volume).slice(0, SCAN_LIMIT);
   if (!candidates.length) throw new Error('No eligible perpetual markets');
   const records = await scanCandidates(candidates, async market => {
-    const start = candleStart();
-    const candles = await getJSON(`${BINANCE_API}/fapi/v1/klines?symbol=${encodeURIComponent(market.symbol)}&interval=15m&limit=1`);
+    const candles = await getJSON(`${BINANCE_API}/fapi/v1/klines?symbol=${encodeURIComponent(market.symbol)}&interval=1m&startTime=${end - WINDOW_MINUTES * MINUTE_MS}&endTime=${end - 1}&limit=${WINDOW_MINUTES}`);
     if (!Array.isArray(candles)) throw new Error('Unexpected candle response');
-    const candle = candles.find(item => Array.isArray(item) && Number(item[0]) === start);
-    const count = tradeCount(candle?.[8]);
-    return count === null ? null : { ...market, count, candle: start };
+    const count = sumCandles(candles, end, item => item?.[0], item => item?.[8]);
+    return count === null ? null : { ...market, count, end };
   });
   return { records, total: candidates.length };
 }
 function renderMarkets() {
-  const start = candleStart(), combined = new Map();
+  const combined = new Map();
   for (const [source, state] of Object.entries(sources)) {
     for (const record of state.records) {
-      if (record.candle !== start) continue;
+      if (Date.now() - record.end > 3 * MINUTE_MS) continue;
       if (!combined.has(record.coin)) combined.set(record.coin, { coin: record.coin });
       combined.get(record.coin)[source] = record;
     }
@@ -107,20 +116,22 @@ function renderMarkets() {
   const all = [...combined.values()].map(item => ({ ...item, count: (item.Hyperliquid?.count ?? 0) + (item.Binance?.count ?? 0) }))
     .sort((a, b) => b.count - a.count || a.coin.localeCompare(b.coin));
   const query = $('#search').value.trim().toLowerCase();
-  const visible = all.filter(item => item.coin.toLowerCase().includes(query)).slice(0, DISPLAY_LIMIT);
-  $('#ticker-rows').innerHTML = visible.map((item, index) => {
+  const visible = all.slice(0, DISPLAY_LIMIT).filter(item => item.coin.toLowerCase().includes(query));
+  $('#ticker-rows').innerHTML = visible.map(item => {
     const preferred = item.Hyperliquid || item.Binance;
     const breakdown = [item.Hyperliquid && `HL ${item.Hyperliquid.count.toLocaleString('en-US')}`,
       item.Binance && `BIN ${item.Binance.count.toLocaleString('en-US')}`].filter(Boolean).join(' + ');
-    return `<tr><td class="rank">${String(index + 1).padStart(2, '0')}</td><td><b class="symb">${escapeHTML(item.coin)}</b><small class="company">PERP</small></td><td class="right mono price-cell">${price(preferred.price)}<small class="exchange-detail">${item.Hyperliquid ? 'HL MARK' : 'BIN LAST'}</small></td><td class="right mono ticks-cell">${item.count.toLocaleString('en-US')}<small class="exchange-detail">${breakdown}</small></td></tr>`;
+    const icon = /^[a-z0-9]+$/i.test(item.coin) ? `<img src="https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@master/32/color/${item.coin.toLowerCase()}.png" alt="" loading="lazy">` : '';
+    return `<tr><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(item.coin.slice(0, 1).toUpperCase())}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell">${price(preferred.price)}<small class="exchange-detail">${item.Hyperliquid ? 'HL MARK' : 'BIN LAST'}</small></td><td class="right mono ticks-cell">${item.count.toLocaleString('en-US')}<small class="exchange-detail">${breakdown}</small></td></tr>`;
   }).join('');
+  $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove()));
   $('#empty').hidden = visible.length > 0 || all.length === 0;
   $('#market-loading').hidden = all.length > 0;
   $('#market-loading').textContent = refreshing ? 'Loading exchange candles…' : 'No current candle counts available. Retrying…';
   $('#market-count').textContent = `${all.length} ASSETS WITH COUNTS`;
   const details = Object.entries(sources).map(([name, value]) => `${name}: ${value.status}${value.total ? ` ${value.scanned}/${value.total} scanned` : ''}`).join(' · ');
   $('#market-status').textContent = `${details}. Counts cover available sampled markets only; missing exchanges are not included.`;
-  const ready = Object.values(sources).some(value => value.records.some(record => record.candle === start));
+  const ready = all.length > 0;
   $('#connection-state').textContent = ready ? 'DATA AVAILABLE' : refreshing ? 'LOADING' : 'UNAVAILABLE';
   $('#market-live-dot').classList.toggle('live', ready);
 }
@@ -128,15 +139,22 @@ async function refreshMarkets() {
   if (refreshing) return;
   refreshing = true;
   renderMarkets();
+  const end = windowEnd();
   await Promise.all(Object.entries({ Hyperliquid: loadHyperliquid, Binance: loadBinance }).map(async ([name, load]) => {
+    let state;
     try {
-      const { records, total } = await load();
-      const current = records.filter(record => record.candle === candleStart());
-      sources[name] = { records: current, total, scanned: current.length, status: current.length === total ? 'OK' : current.length ? 'PARTIAL' : 'UNAVAILABLE' };
+      const { records, total } = await load(end);
+      state = { records, total, scanned: records.length, status: records.length === total ? 'OK' : records.length ? 'PARTIAL' : 'UNAVAILABLE' };
     } catch (error) {
       console.warn(`${name} market data unavailable`, error);
-      sources[name] = { records: [], total: 0, scanned: 0, status: 'UNAVAILABLE' };
+      state = { records: [], total: 0, scanned: 0, status: 'UNAVAILABLE' };
     }
+    for (const [otherName, other] of Object.entries(sources)) {
+      if (otherName !== name && other.records.some(record => record.end !== end)) {
+        sources[otherName] = { records: [], total: 0, scanned: 0, status: 'WAITING' };
+      }
+    }
+    sources[name] = state;
     renderMarkets();
   }));
   refreshing = false;

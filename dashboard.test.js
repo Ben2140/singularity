@@ -10,19 +10,20 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'social-title', 'ticker-rows', 'news-list', 'trade-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=2"/);
+  assert.match(html, /src="hyperliquid\.js\?v=3"/);
   assert.match(html, /src="feeds\.js\?v=1"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
 
-test('combines current exchange candles and makes partial results explicit', async () => {
-  const elements = new Map(), intervals = [], start = Math.floor(Date.now() / 900000) * 900000;
+test('combines completed one-minute candles and makes partial results explicit', async () => {
+  const elements = new Map(), intervals = [];
   function element(selector) {
     if (!elements.has(selector)) elements.set(selector, {
       value: '', textContent: '', innerHTML: '', hidden: false, handlers: {},
       classList: { toggle(name, enabled) { this[name] = enabled; } },
-      addEventListener(name, callback) { this.handlers[name] = callback; }
+      addEventListener(name, callback) { this.handlers[name] = callback; },
+      querySelectorAll() { return []; }
     });
     return elements.get(selector);
   }
@@ -39,21 +40,34 @@ test('combines current exchange candles and makes partial results explicit', asy
           { symbol: 'BTCUSD', baseAsset: 'BTC', quoteAsset: 'USD', marginAsset: 'BTC', contractType: 'PERPETUAL', status: 'TRADING' }
         ] };
         else if (url.includes('ticker')) data = [{ symbol: 'BTCUSDT', lastPrice: '50100', quoteVolume: '200' }, { symbol: 'ETHUSDT', lastPrice: '2500', quoteVolume: '100' }, { symbol: 'BTCUSD', lastPrice: '50100', quoteVolume: '999' }];
-        else data = [[start, 0, 0, 0, 0, 0, 0, 0, url.includes('BTCUSDT') ? 30 : 4]];
+        else {
+          const params = new URL(url).searchParams;
+          assert.equal(params.get('interval'), '1m');
+          const end = Number(params.get('endTime')) + 1;
+          assert.equal(Number(params.get('startTime')), end - 15 * 60000);
+          assert.equal(params.get('limit'), '15');
+          data = Array.from({ length: 15 }, (_, i) => [end - (15 - i) * 60000, 0, 0, 0, 0, 0, 0, 0, url.includes('BTCUSDT') ? 30 : 4]);
+        }
         return { ok: true, json: async () => data };
       }
       const request = JSON.parse(options.body);
+      if (request.type === 'candleSnapshot') {
+        assert.equal(request.req.interval, '1m');
+        assert.equal(request.req.endTime + 1 - request.req.startTime, 15 * 60000);
+      }
       return { ok: true, json: async () => request.type === 'metaAndAssetCtxs'
         ? [{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ markPx: '50000', dayNtlVlm: '100' }, { markPx: '2500', dayNtlVlm: '50' }]]
-        : [{ n: request.req.coin === 'BTC' ? 8 : 3, t: start }] };
+        : Array.from({ length: 15 }, (_, i) => ({ n: request.req.coin === 'BTC' ? 8 : 3, t: request.req.startTime + i * 60000 })) };
     },
-    AbortSignal, console, setInterval(callback) { intervals.push(callback); }
+    AbortSignal, URL, console, setInterval(callback) { intervals.push(callback); }
   });
   vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
   await new Promise(setImmediate);
   assert.match(element('#ticker-rows').innerHTML, /BTC/);
   assert.match(element('#ticker-rows').innerHTML, /ETH/);
-  assert.match(element('#ticker-rows').innerHTML, />38<small class="exchange-detail">HL 8 \+ BIN 30/);
+  assert.match(element('#ticker-rows').innerHTML, />570<small class="exchange-detail">HL 120 \+ BIN 450/);
+  assert.match(element('#ticker-rows').innerHTML, /cryptocurrency-icons@master\/32\/color\/btc\.png/);
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, /class="rank"|PERP/);
   assert.match(element('#ticker-rows').innerHTML, /HL MARK/);
   assert.match(element('#market-status').textContent, /Hyperliquid: OK 2\/2 scanned · Binance: OK 2\/2 scanned/);
   element('#search').value = 'ETH';
@@ -63,9 +77,28 @@ test('combines current exchange candles and makes partial results explicit', asy
   failBinance = true;
   await vm.runInContext('refreshMarkets()', context);
   assert.match(element('#market-status').textContent, /Binance: UNAVAILABLE/);
-  assert.doesNotMatch(element('#ticker-rows').innerHTML, /BIN 4/);
-  assert.match(element('#ticker-rows').innerHTML, /HL 3/);
-  vm.runInContext('sources.Hyperliquid.records.forEach(record => record.candle -= CANDLE_MS); renderMarkets()', context);
-  assert.equal(element('#ticker-rows').innerHTML, '', 'expired candles are not combined with the new quarter');
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, /BIN 60/);
+  assert.match(element('#ticker-rows').innerHTML, /HL 45/);
+  vm.runInContext('sources.Hyperliquid.records.forEach(record => record.end -= 4 * MINUTE_MS); renderMarkets()', context);
+  assert.equal(element('#ticker-rows').innerHTML, '', 'stale windows are not displayed');
   assert.equal(element('#connection-state').textContent, 'UNAVAILABLE');
+
+  assert.equal(vm.runInContext(`sumCandles(
+    Array.from({length: 15}, (_, i) => ({t: 900000 + i * 60000, n: i + 1})),
+    1800000, item => item.t, item => item.n)`, context), 120);
+  assert.equal(vm.runInContext(`sumCandles(
+    Array.from({length: 14}, (_, i) => ({t: 900000 + i * 60000, n: 1})),
+    1800000, item => item.t, item => item.n)`, context), null, 'incomplete windows are excluded');
+  assert.equal(vm.runInContext(`sumCandles(
+    Array.from({length: 15}, (_, i) => ({t: 900000 + (i === 14 ? 13 : i) * 60000, n: 1})),
+    1800000, item => item.t, item => item.n)`, context), null, 'duplicate minutes cannot fill a gap');
+
+  element('#search').value = '';
+  vm.runInContext(`sources.Hyperliquid.records = Array.from({length: 12}, (_, i) =>
+    ({coin: 'COIN' + i, count: 12 - i, price: 1, end: windowEnd()})); renderMarkets()`, context);
+  assert.equal((element('#ticker-rows').innerHTML.match(/<tr>/g) || []).length, 10);
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, /COIN10/);
+  element('#search').value = 'COIN10';
+  element('#search').handlers.input();
+  assert.equal(element('#ticker-rows').innerHTML, '', 'search stays within the top 10');
 });
