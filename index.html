@@ -9,12 +9,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=12">
+  <link rel="stylesheet" href="dashboard.css?v=13">
   <script src="feed-cache.js?v=1" defer></script>
   <script src="hyperliquid.js?v=9" defer></script>
-  <script src="feeds.js?v=10" defer></script>
+  <script src="feeds.js?v=11" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
-  <script src="liquidations.js?v=5" defer></script>
+  <script src="liquidations.js?v=6" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -23,13 +23,15 @@
       <nav aria-label="Main navigation">
         <a href="perp-watch.html">PERP WATCH <span aria-hidden="true">↗</span></a>
         <a class="arcade-link" href="arcade/">PLAY ARCADE <span aria-hidden="true">↗</span></a>
+        <a class="social-link" href="https://t.me/CR214o" target="_blank" rel="noopener noreferrer">TELEGRAM <span aria-hidden="true">↗</span></a>
+        <a class="social-link" href="https://x.com/CR214o" target="_blank" rel="noopener noreferrer">X <span aria-hidden="true">↗</span></a>
       </nav>
     </header>
     <main>
       <section class="intro">
         <div>
           <p class="eyebrow"><span class="status-dot"></span> YOUR MARKET BRIEFING</p>
-          <h1>See the whole <span>picture.</span></h1>
+          <h1>See the whole <span>picture.</span> <span class="promo" id="promo" hidden></span></h1>
           <p class="intro-copy">Markets, Headlines, and Liquidations. All in one place.</p>
         </div>
         <div class="clock"><span>THE TIME RIGHT NOW</span><strong id="clock">— UTC</strong></div>
@@ -89,6 +91,18 @@
             <button type="button" class="liq-filter" data-exchange="Bitget" aria-pressed="false">BITGET</button>
           </div>
           <div class="feed-heading"><span>LIVE · NEWEST FIRST</span><span><b id="liquidation-count">00</b> SHOWN</span></div>
+          <div class="news-fallback" id="liquidation-referrals" hidden>
+            <p><b>Top Prop Firms/Discounts</b><br>
+              <a href="https://portal.breakoutprop.com/buy-evaluation?ref=C371580" target="_blank" rel="noopener noreferrer">Breakout Prop</a> ·
+              <a href="https://app.propr.xyz/r/CR2140" target="_blank" rel="noopener noreferrer">Propr</a> ·
+              <a href="https://proinvite.kraken.com/9f1e/f3vjjywb" target="_blank" rel="noopener noreferrer">Kraken Pro</a>
+            </p>
+            <p><b>Trade with Smart Money on</b><br>
+              <a href="https://hyperdash.com/join/benanh" target="_blank" rel="noopener noreferrer">Hyperdash</a> /
+              <a href="https://app.based.one/r/CR2140" target="_blank" rel="noopener noreferrer">BasedApp</a> /
+              <a href="https://app.hyperliquid.xyz/join/CR2140" target="_blank" rel="noopener noreferrer">HyperLiquid</a>
+            </p>
+          </div>
           <div class="feed-list" id="liquidation-list" aria-live="polite"><p class="live-empty">Connecting to liquidation feeds…</p></div>
           <p class="panel-footnote" id="liquidation-status" role="status" hidden>Connecting…</p>
         </section>

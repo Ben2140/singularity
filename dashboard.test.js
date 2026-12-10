@@ -12,8 +12,8 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=10"/);
-  assert.match(html, /src="liquidations\.js\?v=5"/);
+  assert.match(html, /src="feeds\.js\?v=11"/);
+  assert.match(html, /src="liquidations\.js\?v=6"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -195,19 +195,24 @@ test('news places a safe source link inline with the headline', () => {
   vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
   const makeNewsItem = vm.runInContext('makeNewsItem', context);
   const article = makeNewsItem({ title: 'Crypto rules coming - CoinDesk', link: 'https://news.google.com/story' });
-  const title = article.children[1], source = title.children[1];
-  assert.equal(article.children.length, 2, 'no separate source or read-story row');
+  const title = article.children[0], source = title.children[1], time = title.children[3];
+  assert.equal(article.children.length, 1, 'no ticker, source or read-story row');
   assert.equal(title.textContent, 'Crypto rules coming');
   assert.equal(title.children[0], ' ');
+  assert.equal(time.tagName, 'time', 'time follows the source');
+  assert.equal(article.timeEl, time);
   assert.equal(source.tagName, 'a');
   assert.equal(source.textContent, 'CoinDesk');
   assert.equal(source.href, 'https://news.google.com/story');
   assert.equal(source.rel, 'noopener noreferrer');
   const unsafe = makeNewsItem({ title: 'Crypto rules coming', link: 'https://example.com/story' }, { source: 'CoinDesk' });
-  assert.equal(unsafe.children[1].children[1].tagName, 'span', 'untrusted links are not clickable');
-  assert.equal(unsafe.children[1].children[1].textContent, 'CoinDesk');
+  assert.equal(unsafe.children[0].children[1].tagName, 'span', 'untrusted links are not clickable');
+  assert.equal(unsafe.children[0].children[1].textContent, 'CoinDesk');
   const noSource = makeNewsItem({ title: 'Crypto rules coming' });
-  assert.equal(noSource.children[1].children[1].textContent, 'Financial media');
+  assert.equal(noSource.children[0].children[1].textContent, 'Financial media');
+  const breaking = makeNewsItem({ title: 'Fed holds' }, { breaking: true, fresh: true, source: 'X · @tradfi' });
+  assert.equal(breaking.children[0].children[0].textContent, 'BREAKING', 'breaking stories keep their label');
+  assert.equal(breaking.children[1].children[3], breaking.timeEl);
 });
 
 test('news restores saved stories immediately and retains newer cached stories through partial failures', async () => {
@@ -277,7 +282,7 @@ test('market news shows referral fallback until headlines are available', async 
       className: '', textContent: '', children: [],
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
-      querySelector(selector) { return selector === '.headline' ? this.children.find(child => child.className?.includes('headline')) : null; },
+      querySelector(selector) { return this.children.find(child => child.className?.includes(selector.slice(1))); },
       set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
     };
   }
@@ -306,9 +311,26 @@ test('market news shows referral fallback until headlines are available', async 
   await vm.runInContext('loadNews()', context);
   assert.match(element('#news-list').children[0].className, /headline/);
   assert.equal(element('#news-count').textContent, '01');
+  assert.equal(element('#liquidation-referrals').hidden, false, 'referrals move to Liquidations once headlines exist');
+  element('#liquidation-list').children = [{ className: 'liq-row long' }];
+  vm.runInContext('syncReferrals()', context);
+  assert.equal(element('#liquidation-referrals').hidden, true, 'referrals hide once liquidations arrive');
+  element('#liquidation-list').children = [];
   mode = 'empty';
   await vm.runInContext('loadNews()', context);
   assert.match(element('#news-list').children[0].className, /headline/, 'existing headlines remain visible');
+  vm.runInContext("PROMOS.push({ name: 'Propr', text: '20% OFF NOW', url: 'https://app.propr.xyz/r/CR2140' }); renderPromo()", context);
+  assert.equal(element('#promo').hidden, false);
+  assert.equal(element('#promo').children[0].textContent, '(Propr 20% OFF NOW)');
+  assert.equal(element('#promo').children[0].href, 'https://app.propr.xyz/r/CR2140');
+});
+
+test('dashboard links to Telegram and X and hides unused referral and promo slots', () => {
+  const html = fs.readFileSync(require.resolve('./index.html'), 'utf8');
+  assert.match(html, /<a class="social-link" href="https:\/\/t\.me\/CR214o" target="_blank" rel="noopener noreferrer">TELEGRAM/);
+  assert.match(html, /<a class="social-link" href="https:\/\/x\.com\/CR214o" target="_blank" rel="noopener noreferrer">X /);
+  assert.match(html, /id="promo" hidden/);
+  assert.match(html, /id="liquidation-referrals" hidden/);
 });
 
 test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', async () => {

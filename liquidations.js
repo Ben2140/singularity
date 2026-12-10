@@ -65,6 +65,7 @@ function liqRender() {
     list.replaceChildren(...visible.map(liqRow));
   }
   liqDom('#liquidation-count').textContent = String(visible.length).padStart(2, '0');
+  if (typeof syncReferrals === 'function') syncReferrals();
   const live = Object.values(liqState.status).filter((value) => value.startsWith('LIVE')).length;
   liqDom('#flow-state').textContent = live ? `${live}/3 LIVE` : Object.values(liqState.status).every((value) => value === 'WAITING' || value === 'CONNECTING') ? 'CONNECTING' : 'UNAVAILABLE';
   liqDom('#liquidation-status').textContent = `${Object.entries(liqState.status).map(([name, value]) => `${name} ${value}${liqState.counts[name] ? ` · ${liqState.counts[name]} seen` : ''}`).join(' · ')}.${liqState.note ? ` ${liqState.note}` : ''}`;
