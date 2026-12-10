@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="dashboard.css?v=1">
-  <script src="hyperliquid.js?v=1" defer></script>
+  <script src="hyperliquid.js?v=2" defer></script>
   <script src="feeds.js?v=1" defer></script>
 </head>
 <body>
@@ -38,15 +38,16 @@
             <div><p class="panel-kicker"><span>01</span> THE TAPE</p><h2 id="market-title">Markets <span>↗</span></h2></div>
             <div class="badge"><span class="market-dot" id="market-live-dot"></span> <span id="connection-state">CONNECTING</span></div>
           </header>
-          <p class="panel-description">The most active Hyperliquid perpetuals, ranked by recent trades.</p>
+          <p class="panel-description">Perpetuals ranked by combined Hyperliquid and Binance trade counts.</p>
           <div class="search-wrap"><label class="sr-only" for="search">Search markets</label><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search a market"><kbd>/</kbd></div>
           <div class="market-meta"><span id="market-count">WAITING FOR MARKETS</span><span id="market-updated">—</span></div>
           <div class="table-wrap">
-            <table><thead><tr><th scope="col">#</th><th scope="col">ASSET</th><th scope="col" class="right">PRICE</th><th scope="col" class="right">TRADES / 15M</th></tr></thead><tbody id="ticker-rows"></tbody></table>
-            <p class="live-empty" id="market-loading">Loading Hyperliquid markets…</p>
+            <table><thead><tr><th scope="col">#</th><th scope="col">ASSET</th><th scope="col" class="right">PRICE</th><th scope="col" class="right">COMBINED TRADES</th></tr></thead><tbody id="ticker-rows"></tbody></table>
+            <p class="live-empty" id="market-loading">Loading exchange candles…</p>
             <p class="live-empty" id="empty" hidden>No matching markets.</p>
           </div>
           <p class="panel-footnote" id="market-status" role="status">Connecting to Hyperliquid…</p>
+          <p class="panel-footnote">Current UTC 15-minute candle, not a rolling window; counts reset each quarter hour and refresh about once a minute. Up to 50 markets by 24-hour volume are sampled per exchange. Prices are Hyperliquid mark or Binance last; USDC and USDT markets are combined by exact asset symbol.</p>
           <a class="panel-action" href="perp-watch.html">Explore Perp Watch <span aria-hidden="true">↗</span></a>
         </section>
 

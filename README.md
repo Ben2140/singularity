@@ -1,6 +1,6 @@
 # Wickbreaker
 
-The main dashboard brings together Hyperliquid perpetual markets, crypto headlines from Google News RSS, and recent Reddit discussions. Markets rank up to 50 high-volume perpetuals by trade count in the latest 15-minute candle; prices can update from live mids. News and social feeds use the public rss2json service and report when unavailable. Social posts are discussions, not verified positions.
+The main dashboard brings together perpetual markets, crypto headlines from Google News RSS, and recent Reddit discussions. The market panel samples up to 50 perpetuals by 24-hour volume from each of Hyperliquid and Binance USDT-margined futures, sums available 15-minute candle trade counts for exact matching asset symbols, and shows each exchange's contribution. Counts reset at UTC quarter hours, refresh approximately every minute, and are not rolling 15-minute totals. Missing or failed exchange data is excluded and reported; totals and rankings are limited to sampled markets. Prices are the Hyperliquid mark when available or Binance's last trade otherwise; Hyperliquid USDC and Binance USDT markets are combined without assuming the two stablecoins are identical. Binance may be inaccessible in some regions. News and social feeds use the public rss2json service and report when unavailable. Social posts are discussions, not verified positions.
 
 Open Perp Watch from the dashboard for the existing account and levels view, or open the Bull / Bear arcade to play.
 
