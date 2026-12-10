@@ -12,7 +12,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=9"/);
+  assert.match(html, /src="feeds\.js\?v=10"/);
   assert.match(html, /src="liquidations\.js\?v=5"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
@@ -177,6 +177,37 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   await new Promise(setImmediate);
   assert.equal(element('#news-list').children.length, 2, 'only headlines mentioning top markets remain');
   assert.equal(element('#news-count').textContent, '02');
+});
+
+test('news places a safe source link inline with the headline', () => {
+  function node(tagName) {
+    return {
+      tagName, children: [], textContent: '',
+      append(...children) { this.children.push(...children); },
+      set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
+    };
+  }
+  const context = vm.createContext({
+    document: { querySelector: () => node('div'), createElement: node },
+    feedCache: { read: () => null, write() {} },
+    fetch: () => new Promise(() => {}), AbortSignal, URL, Intl, console, setInterval() {}
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
+  const makeNewsItem = vm.runInContext('makeNewsItem', context);
+  const article = makeNewsItem({ title: 'Crypto rules coming - CoinDesk', link: 'https://news.google.com/story' });
+  const title = article.children[1], source = title.children[1];
+  assert.equal(article.children.length, 2, 'no separate source or read-story row');
+  assert.equal(title.textContent, 'Crypto rules coming');
+  assert.equal(title.children[0], ' ');
+  assert.equal(source.tagName, 'a');
+  assert.equal(source.textContent, 'CoinDesk');
+  assert.equal(source.href, 'https://news.google.com/story');
+  assert.equal(source.rel, 'noopener noreferrer');
+  const unsafe = makeNewsItem({ title: 'Crypto rules coming', link: 'https://example.com/story' }, { source: 'CoinDesk' });
+  assert.equal(unsafe.children[1].children[1].tagName, 'span', 'untrusted links are not clickable');
+  assert.equal(unsafe.children[1].children[1].textContent, 'CoinDesk');
+  const noSource = makeNewsItem({ title: 'Crypto rules coming' });
+  assert.equal(noSource.children[1].children[1].textContent, 'Financial media');
 });
 
 test('news restores saved stories immediately and retains newer cached stories through partial failures', async () => {

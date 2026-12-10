@@ -134,21 +134,23 @@ function makeNewsItem(item, options = {}) {
   article.tagEl = tag;
   article.timeEl = time;
   const title = document.createElement('h3');
-  title.textContent = textOnly(item.title) || 'Untitled headline';
-  const source = document.createElement('div');
-  source.className = 'source';
-  source.textContent = options.source || textOnly(item.author || item.title?.split(' - ').at(-1) || 'Financial media');
-  article.append(meta, title, source);
+  const fullTitle = textOnly(item.title) || 'Untitled headline';
+  const separator = fullTitle.lastIndexOf(' - ');
+  const suffix = separator >= 0 ? fullTitle.slice(separator + 3) : '';
+  const sourceName = textOnly(options.source || item.author || suffix || 'Financial media');
+  title.textContent = suffix && suffix.toLowerCase() === sourceName.toLowerCase()
+    ? fullTitle.slice(0, separator) : fullTitle;
   const link = safeLink(item.link, options.hosts || ['news.google.com']);
+  const source = document.createElement(link ? 'a' : 'span');
+  source.className = 'source';
+  source.textContent = sourceName;
   if (link) {
-    const anchor = document.createElement('a');
-    anchor.className = 'event-coverage';
-    anchor.href = link;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    anchor.textContent = 'Read story ↗';
-    article.append(anchor);
+    source.href = link;
+    source.target = '_blank';
+    source.rel = 'noopener noreferrer';
   }
+  title.append(' ', source);
+  article.append(meta, title);
   return article;
 }
 function showNewsMessage(list, text) {
