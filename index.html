@@ -9,9 +9,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=5">
+  <link rel="stylesheet" href="dashboard.css?v=6">
   <script src="hyperliquid.js?v=6" defer></script>
-  <script src="feeds.js?v=4" defer></script>
+  <script src="feeds.js?v=5" defer></script>
+  <script src="arcade/events.js?v=1" defer></script>
+  <script src="liquidations.js?v=1" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -27,7 +29,7 @@
         <div>
           <p class="eyebrow"><span class="status-dot"></span> YOUR MARKET BRIEFING</p>
           <h1>See the whole <span>picture.</span></h1>
-          <p class="intro-copy">Markets, headlines, and the conversation. All in one place.</p>
+          <p class="intro-copy">Markets, headlines, and liquidations. All in one place.</p>
         </div>
         <div class="clock"><span>THE TIME RIGHT NOW</span><strong id="clock">— UTC</strong></div>
       </section>
@@ -38,16 +40,16 @@
             <div><p class="panel-kicker"><span>01</span> THE TAPE</p><h2 id="market-title">Markets <span>↗</span></h2></div>
             <div class="badge"><span class="market-dot" id="market-live-dot"></span> <span id="connection-state">CONNECTING</span></div>
           </header>
-          <p class="panel-description">Top 10 crypto and stock-linked perpetual markets by trades.</p>
+          <p class="panel-description">Top 10 crypto and stock-linked perpetual markets, ranked by trades in the last 15 minutes.</p>
           <div class="search-wrap"><label class="sr-only" for="search">Search markets</label><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search a market"><kbd>/</kbd></div>
           <div class="market-meta"><span id="market-count">WAITING FOR MARKETS</span><span id="market-updated">—</span></div>
           <div class="table-wrap">
-            <table><thead><tr><th scope="col">ASSET</th><th scope="col" class="right">PRICE</th><th scope="col" class="right">TRADES (15M)</th></tr></thead><tbody id="ticker-rows"></tbody></table>
+            <table><thead><tr><th scope="col">ASSET</th><th scope="col" class="right">PRICE</th><th scope="col" class="right">24H %</th></tr></thead><tbody id="ticker-rows"></tbody></table>
             <p class="live-empty" id="market-loading">Loading exchange candles…</p>
             <p class="live-empty" id="empty" hidden>No matching markets.</p>
           </div>
           <p class="panel-footnote" id="market-status" role="status">Connecting to Hyperliquid…</p>
-          <p class="panel-footnote">Trades in the last 15 completed UTC minutes, refreshed about once a minute. Up to 50 markets by 24-hour volume are sampled per exchange, including Hyperliquid builder markets. Stock-linked markets are perpetual contracts, not shares. Builder markets show without their DEX prefix and are combined with same-ticker markets. Prices are Hyperliquid mark or Binance last; other USDC and USDT markets are combined by exact asset symbol.</p>
+          <p class="panel-footnote">Ranked by trades in the last 15 completed UTC minutes (not shown), refreshed about once a minute. 24h % is the venue's price change over 24 hours. Up to 50 markets by 24-hour volume are sampled per exchange, including Hyperliquid builder markets. Stock-linked markets are perpetual contracts, not shares. Builder markets show without their DEX prefix and are combined with same-ticker markets. Prices are Hyperliquid mark or Binance last; other USDC and USDT markets are combined by exact asset symbol.</p>
           <a class="panel-action" href="perp-watch.html">Explore Perp Watch <span aria-hidden="true">↗</span></a>
         </section>
 
@@ -61,24 +63,25 @@
           <div class="feed-list breaking-list" id="breaking-list" aria-live="polite"><p class="live-empty">Loading breaking news…</p></div>
           <div class="feed-heading"><span>TOP 10 MARKET HEADLINES</span><span id="news-updated">Connecting…</span></div>
           <div class="feed-list" id="news-list" aria-live="polite"><p class="live-empty">Waiting for top markets…</p></div>
-          <p class="panel-footnote">Headlines are matched by title to the markets above. Breaking stories come from the public Telegram channels @trad_fin and @unfolded, Cointelegraph, CoinDesk, Decrypt and Google News. Telegram pages are read through public CORS proxies and RSS goes via rss2json; both refresh about every 90 seconds. Open a story to read the source.</p>
+          <p class="panel-footnote">Headlines are matched by title to the markets above. Breaking stories come from X accounts (@tradfi, @DeItaone, @FirstSquawk, @financialjuice, @unusual_whales), the public Telegram channels @trad_fin and @unfolded, Cointelegraph, CoinDesk, Decrypt and Google News. X posts use the unofficial public timeline embed and Telegram pages are read, both through public CORS proxies, so they can be unavailable or rate-limited; RSS goes via rss2json. Replies and reposts are skipped, and sources refresh about every 90 seconds. Open a story to read the source.</p>
         </section>
 
-        <section class="panel social-panel" aria-labelledby="social-title">
+        <section class="panel liquidation-panel" aria-labelledby="liquidations-title">
           <header class="panel-header">
-            <div><p class="panel-kicker"><span>03</span> THE CONVERSATION</p><h2 id="social-title">Social <span>↗</span></h2></div>
+            <div><p class="panel-kicker"><span>03</span> THE SQUEEZE</p><h2 id="liquidations-title">Liquidations <span>↗</span></h2></div>
             <div class="badge social-badge"><span id="flow-state">CONNECTING</span></div>
           </header>
-          <p class="panel-description">Possible long and short calls from public social posts.</p>
-          <div class="social-filters" role="group" aria-label="Filter possible social calls">
-            <button type="button" class="social-filter active" data-social="all" aria-pressed="true">ALL</button>
-            <button type="button" class="social-filter" data-social="bullish" aria-pressed="false">LONG / BUY</button>
-            <button type="button" class="social-filter" data-social="bearish" aria-pressed="false">SHORT / SELL</button>
+          <p class="panel-description">Crypto and stock-linked perpetual liquidations of $10,000 or more on Hyperliquid, Bybit and Bitget.</p>
+          <div class="social-filters" role="group" aria-label="Filter liquidations by exchange">
+            <button type="button" class="liq-filter active" data-exchange="all" aria-pressed="true">ALL</button>
+            <button type="button" class="liq-filter" data-exchange="Hyperliquid" aria-pressed="false">HYPERLIQUID</button>
+            <button type="button" class="liq-filter" data-exchange="Bybit" aria-pressed="false">BYBIT</button>
+            <button type="button" class="liq-filter" data-exchange="Bitget" aria-pressed="false">BITGET</button>
           </div>
-          <div class="feed-heading"><span>POSSIBLE CALLS · LAST 24H</span><span>NEWEST</span></div>
-          <div class="feed-list" id="trade-list" aria-live="polite"><p class="live-empty">Loading social posts…</p></div>
-          <p class="panel-footnote" id="social-status" role="status">Connecting to public sources…</p>
-          <p class="panel-footnote">Keyword matches in Reddit titles and public Telegram posts from @trad_fin and @unfolded (news channels). These are possible calls, not verified trades or positions; context may be missed. X and Threads require authenticated APIs and are not included. Reddit uses rss2json; Telegram uses public CORS proxies.</p>
+          <div class="feed-heading"><span>LIVE · NEWEST FIRST</span><span><b id="liquidation-count">00</b> SHOWN</span></div>
+          <div class="feed-list" id="liquidation-list" aria-live="polite"><p class="live-empty">Connecting to liquidation feeds…</p></div>
+          <p class="panel-footnote" id="liquidation-status" role="status">Connecting…</p>
+          <p class="panel-footnote">Only liquidations seen while this page is open are shown (up to 60, last 5 minutes at arrival). Bybit covers the top 150 USDT perpetuals by turnover and Bitget its USDT futures feed; both may be sampled or aggregated by the exchange. Hyperliquid has no public liquidation stream, so large trades in the top 40 markets, including builder-deployed stock-linked markets, are checked against account fills (about one account every 2 seconds) and may be missed. Stock-linked markets are perpetual contracts, not shares.</p>
         </section>
       </div>
     </main>

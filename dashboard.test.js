@@ -7,11 +7,12 @@ const vm = require('node:vm');
 
 test('three-panel dashboard uses live integrations and preserves Perp Watch', () => {
   const html = fs.readFileSync(require.resolve('./index.html'), 'utf8');
-  for (const id of ['market-title', 'news-title', 'social-title', 'ticker-rows', 'news-list', 'trade-list']) {
+  for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(html, /src="hyperliquid\.js\?v=6"/);
-  assert.match(html, /src="feeds\.js\?v=4"/);
+  assert.match(html, /src="feeds\.js\?v=5"/);
+  assert.match(html, /src="liquidations\.js\?v=1"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -41,7 +42,7 @@ test('combines completed one-minute candles and makes partial results explicit',
           { symbol: 'TSLAUSDT', baseAsset: 'TSLA', quoteAsset: 'USDT', marginAsset: 'USDT', contractType: 'PERPETUAL', status: 'TRADING' },
           { symbol: 'BTCUSD', baseAsset: 'BTC', quoteAsset: 'USD', marginAsset: 'BTC', contractType: 'PERPETUAL', status: 'TRADING' }
         ] };
-        else if (url.includes('ticker')) data = [{ symbol: 'BTCUSDT', lastPrice: '50100', quoteVolume: '200' }, { symbol: 'ETHUSDT', lastPrice: '2500', quoteVolume: '100' }, { symbol: 'TSLAUSDT', lastPrice: '300', quoteVolume: '80' }, { symbol: 'BTCUSD', lastPrice: '50100', quoteVolume: '999' }];
+        else if (url.includes('ticker')) data = [{ symbol: 'BTCUSDT', lastPrice: '50100', quoteVolume: '200', priceChangePercent: '1.5' }, { symbol: 'ETHUSDT', lastPrice: '2500', quoteVolume: '100' }, { symbol: 'TSLAUSDT', lastPrice: '300', quoteVolume: '80' }, { symbol: 'BTCUSD', lastPrice: '50100', quoteVolume: '999' }];
         else {
           const params = new URL(url).searchParams;
           assert.equal(params.get('interval'), '1m');
@@ -56,14 +57,14 @@ test('combines completed one-minute candles and makes partial results explicit',
       if (request.type === 'perpDexs') return { ok: true, json: async () => [null, { name: 'xyz' }] };
       if (request.type === 'metaAndAssetCtxs' && request.dex === 'xyz') {
         if (failBuilder) return { ok: false, status: 500 };
-        return { ok: true, json: async () => [{ universe: [{ name: 'xyz:TSLA' }] }, [{ markPx: '300', dayNtlVlm: '150' }]] };
+        return { ok: true, json: async () => [{ universe: [{ name: 'xyz:TSLA' }] }, [{ markPx: '300', prevDayPx: '320', dayNtlVlm: '150' }]] };
       }
       if (request.type === 'candleSnapshot') {
         assert.equal(request.req.interval, '1m');
         assert.equal(request.req.endTime + 1 - request.req.startTime, 15 * 60000);
       }
       return { ok: true, json: async () => request.type === 'metaAndAssetCtxs'
-        ? [{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ markPx: '50000', dayNtlVlm: '100' }, { markPx: '2500', dayNtlVlm: '50' }]]
+        ? [{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ markPx: '50000', prevDayPx: '49000', dayNtlVlm: '100' }, { markPx: '2500', dayNtlVlm: '50' }]]
         : Array.from({ length: 15 }, (_, i) => ({ n: request.req.coin === 'BTC' ? 8 : request.req.coin === 'xyz:TSLA' ? 20 : 3, t: request.req.startTime + i * 60000 })) };
     },
     AbortSignal, URL, console, setInterval(callback) { intervals.push(callback); },
@@ -74,10 +75,12 @@ test('combines completed one-minute candles and makes partial results explicit',
   assert.match(element('#ticker-rows').innerHTML, /BTC/);
   assert.match(element('#ticker-rows').innerHTML, /ETH/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /xyz:/);
-  assert.match(element('#ticker-rows').innerHTML, /class="right mono ticks-cell">360<\/td>/, 'builder and Binance TSLA are combined');
+  assert.match(element('#ticker-rows').innerHTML, /class="right mono change-cell down">-6\.25%<\/td>/, 'builder and Binance TSLA are combined and show 24h change');
+  assert.match(element('#ticker-rows').innerHTML, /class="right mono change-cell up">\+2\.04%<\/td>/);
+  assert.match(element('#ticker-rows').innerHTML, /class="right mono change-cell">—<\/td>/, 'missing change is not invented');
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, /ticks-cell/);
   assert.equal((element('#ticker-rows').innerHTML.match(/>TSLA<\/b>/g) || []).length, 1);
   assert.equal(topCalls.at(-1).join(), 'BTC,TSLA,ETH');
-  assert.match(element('#ticker-rows').innerHTML, /class="right mono ticks-cell">570<\/td>/);
   assert.match(element('#ticker-rows').innerHTML, /cryptocurrency-icons@master\/32\/color\/btc\.png/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /class="rank"|PERP/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /HL MARK|BIN LAST|exchange-detail/);
@@ -89,7 +92,6 @@ test('combines completed one-minute candles and makes partial results explicit',
   failBinance = true;
   await vm.runInContext('refreshMarkets()', context);
   assert.match(element('#market-status').textContent, /Binance: UNAVAILABLE/);
-  assert.match(element('#ticker-rows').innerHTML, /class="right mono ticks-cell">45<\/td>/);
   vm.runInContext('sources.Hyperliquid.records.forEach(record => record.end -= 4 * MINUTE_MS); renderMarkets()', context);
   assert.equal(element('#ticker-rows').innerHTML, '', 'stale windows are not displayed');
   assert.equal(element('#connection-state').textContent, 'UNAVAILABLE');
@@ -150,7 +152,7 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   await new Promise(setImmediate);
   await new Promise(setImmediate);
   assert.equal(element('#breaking-list').children.length, 4, "stale and duplicate stories are dropped");
-  assert.match(element('#breaking-updated').textContent, /3\/6 sources/);
+  assert.match(element('#breaking-updated').textContent, /3\/11 sources/);
   const post = (text, time, href) => ({ querySelector: s => s === '.tgme_widget_message_text' ? { textContent: text }
     : { getAttribute: () => href, querySelector: () => ({ getAttribute: () => time }) } });
   const parsed = vm.runInContext('parseTelegramPosts', context)({ querySelectorAll: () => [
@@ -158,6 +160,15 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.equal(parsed.length, 1, 'empty media-only posts are skipped');
   assert.equal(parsed[0].title, 'Fed holds rates');
   assert.equal(parsed[0].link, 'https://t.me/trad_fin/1');
+  const tweet = (props) => ({ content: { tweet: { id_str: '123', full_text: 'BREAKING: Fed cuts rates https://t.co/abc', created_at: 'Thu Dec 10 15:00:00 +0000 2026', user: { screen_name: 'TradFi' }, ...props } } });
+  const timeline = { props: { pageProps: { timeline: { entries: [tweet({}), tweet({ id_str: '124', retweeted_status: {} }),
+    tweet({ id_str: '125', in_reply_to_status_id_str: '1' }), tweet({ id_str: '126', user: { screen_name: 'other' } })] } } } };
+  const tweets = vm.runInContext('parseXTimeline', context)(`<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(timeline)}</script>`, 'tradfi');
+  assert.equal(tweets.length, 1, 'reposts, replies and other authors are skipped');
+  assert.equal(tweets[0].title, 'BREAKING: Fed cuts rates');
+  assert.equal(tweets[0].pubDate, '2026-12-10T15:00:00.000Z');
+  assert.equal(tweets[0].link, 'https://x.com/tradfi/status/123');
+  assert.equal(vm.runInContext('parseXTimeline("<html></html>", "tradfi")', context).length, 0);
   context.onTopAssets(['BTC', 'TSLA']);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
@@ -165,69 +176,57 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.equal(element('#news-count').textContent, '02');
 });
 
-test('social aggregates and filters possible calls, and reports failed sources', async () => {
+test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', async () => {
   function node() {
     return {
-      textContent: '', children: [], dataset: {}, handlers: {}, attributes: {},
-      classList: { toggle() {} },
+      textContent: '', children: [], dataset: {}, attributes: {}, classList: { toggle() {} },
       append(...items) { this.children.push(...items); },
       replaceChildren(...items) { this.children = items; },
-      querySelector() { return null; },
-      addEventListener(name, callback) { this.handlers[name] = callback; },
       setAttribute(name, value) { this.attributes[name] = value; },
-      set innerHTML(value) { this.html = value; },
-      get content() { return { textContent: this.html || '' }; }
+      addEventListener(name, callback) { this.handler = callback; }
     };
   }
-  const elements = new Map(), filters = ['all', 'bullish', 'bearish'].map((mood) => {
-    const button = node();
-    button.dataset.social = mood;
-    return button;
-  });
-  function element(selector) {
-    if (!elements.has(selector)) elements.set(selector, node());
-    return elements.get(selector);
+  const elements = new Map(), buttons = ['all', 'Bybit'].map((exchange) => Object.assign(node(), { dataset: { exchange } }));
+  const sockets = [], sent = [];
+  class FakeSocket {
+    constructor(url) { this.url = url; this.readyState = 1; this.handlers = {}; sockets.push(this); }
+    addEventListener(name, callback) { this.handlers[name] = callback; }
+    send(message) { sent.push([this.url, message]); }
   }
-  const context = vm.createContext({
-    document: { querySelector: element, querySelectorAll: () => filters, createElement: node },
-    fetch: async () => { throw new Error('offline'); },
-    AbortSignal, URL, console, setInterval() {}
-  });
-  vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
-  await new Promise(setImmediate);
-  assert.equal(element('#flow-state').textContent, 'UNAVAILABLE');
-
   const now = Date.now();
-  const post = (title, link, age = 0) => ({ title, link, pubDate: new Date(now - age).toISOString(), author: 'trader' });
-  context.redditPosts = [
-    post('Buying BTC here', 'https://www.reddit.com/r/BitcoinMarkets/comments/1/'),
-    post('Short ETH', 'https://www.reddit.com/r/BitcoinMarkets/comments/2/'),
-    post('Not buying Bitcoin', 'https://www.reddit.com/r/BitcoinMarkets/comments/3/'),
-    post('BTC long or short?', 'https://www.reddit.com/r/BitcoinMarkets/comments/4/'),
-    post('Buying BTC', 'https://evil.example/5'),
-    post('Buying BTC', 'https://www.reddit.com/r/BitcoinMarkets/comments/6/', 25 * 60 * 60 * 1000)
-  ];
-  context.telegramPosts = [post('Selling SOL', 'https://t.me/trad_fin/7')];
-  vm.runInContext(`
-    fetchFeed = async (url) => {
-      if (url.includes('CryptoCurrency')) throw new Error('offline');
-      return redditPosts.concat(redditPosts[0]);
-    };
-    fetchTelegram = async (channel) => channel === 'trad_fin' ? telegramPosts : [];
-  `, context);
-  await vm.runInContext('loadSocial()', context);
-  assert.equal(element('#flow-state').textContent, 'PARTIAL');
-  assert.match(element('#social-status').textContent, /r\/CryptoCurrency/);
-  assert.equal(element('#trade-list').children.length, 3, 'deduplicates and excludes ambiguous, unsafe, and old posts');
-  filters[2].handlers.click();
-  assert.equal(element('#trade-list').children.length, 2);
-  assert.equal(filters[2].attributes['aria-pressed'], 'true');
-  assert.equal(filters[0].attributes['aria-pressed'], 'false');
-  assert.match(element('#trade-list').children[0].children[0].children[2].textContent, /SHORT \/ SELL/);
+  const context = vm.createContext({
+    document: { querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => buttons, createElement: node },
+    WebSocket: FakeSocket, AbortSignal, URL, Intl, console, setInterval() {}, setTimeout() {}, clearInterval() {},
+    fetch: async (url) => {
+      if (url.includes('bybit')) return { ok: true, json: async () => ({ retCode: 0, result: { list: [
+        { symbol: 'ETHUSDT', turnover24h: '5' }, { symbol: 'TSLAUSDT', turnover24h: '9' }, { symbol: 'BTCUSD', turnover24h: '99' }, { symbol: 'DEADUSDT', turnover24h: '0' }] } }) };
+      throw new Error('offline');
+    }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
+  for (let i = 0; i < 10; i++) await new Promise(setImmediate);
 
-  vm.runInContext(`fetchFeed = fetchTelegram = async () => { throw new Error('offline'); }`, context);
-  await vm.runInContext('loadSocial()', context);
-  assert.equal(element('#flow-state').textContent, 'UNAVAILABLE');
-  assert.match(element('#social-status').textContent, /previous results/);
-  assert.equal(element('#trade-list').children.length, 2);
+  const bitget = sockets.find((socket) => socket.url.includes('bitget')), bybit = sockets.find((socket) => socket.url.includes('bybit'));
+  bitget.handlers.open();
+  bybit.handlers.open();
+  assert.deepEqual(sent.filter(([url]) => url.includes('bybit')).map(([, message]) => JSON.parse(message).args), [['allLiquidation.TSLAUSDT', 'allLiquidation.ETHUSDT']],
+    'Bybit subscribes to USDT symbols by turnover, including stock-linked ones');
+  const message = (data) => ({ data: JSON.stringify(data) });
+  bitget.handlers.message(message({ arg: { instType: 'usdt-futures', topic: 'liquidation' }, data: [
+    { symbol: 'TSLAUSDT', side: 'buy', price: '300', amount: '15000', ts: String(now) },
+    { symbol: 'BTCUSDT', side: 'sell', price: '50000', amount: '9999', ts: String(now) }] }));
+  bybit.handlers.message(message({ topic: 'allLiquidation.ETHUSDT', data: [
+    { T: now - 1000, s: 'ETHUSDT', S: 'Sell', v: '10', p: '2500' }, { T: now - 1000, s: 'ETHUSDT', S: 'Sell', v: '1', p: '2500' }] }));
+  bybit.handlers.message(message({ topic: 'allLiquidation.ETHUSDT', data: [{ T: now - 1000, s: 'ETHUSDT', S: 'Sell', v: '10', p: '2500' }] }));
+  const list = elements.get('#liquidation-list');
+  assert.equal(list.children.length, 2, 'sub-$10k and duplicate events are dropped');
+  assert.equal(list.children[0].children[0].children[0].textContent, 'BITGET · TSLA');
+  assert.match(list.children[0].className, /\blong\b/, 'a buy-side position is a liquidated long');
+  assert.match(list.children[1].children[1].children[0], /^SHORT liquidated/);
+  assert.equal(elements.get('#liquidation-count').textContent, '02');
+  assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · Bitget LIVE/);
+  buttons[1].handler();
+  assert.equal(list.children.length, 1, 'exchange filter applies');
+  assert.equal(buttons[1].attributes['aria-pressed'], 'true');
 });
