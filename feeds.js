@@ -1,5 +1,16 @@
 const RSS_BRIDGE = 'https://api.rss2json.com/v1/api.json?rss_url=';
-const NEWS_FEED = 'https://news.google.com/rss/search?q=crypto+OR+bitcoin+OR+ethereum+market+when:1d&hl=en-US&gl=US&ceid=US:en';
+const NEWS_LIMIT = 18;
+const BREAKING_LIMIT = 6;
+const BREAKING_WINDOW_MS = 60 * 60 * 1000;
+const BREAKING_FEEDS = [
+  { name: 'Cointelegraph', url: 'https://cointelegraph.com/rss', hosts: ['cointelegraph.com'] },
+  { name: 'CoinDesk', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/', hosts: ['coindesk.com'] },
+  { name: 'Decrypt', url: 'https://decrypt.co/feed', hosts: ['decrypt.co'] },
+  { name: 'Google News', url: 'https://news.google.com/rss/search?q=crypto+OR+bitcoin+OR+ethereum+when:1h&hl=en-US&gl=US&ceid=US:en', hosts: ['news.google.com'] }
+];
+const ASSET_NAMES = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'Ripple', DOGE: 'Dogecoin', BNB: 'BNB', HYPE: 'Hyperliquid', ADA: 'Cardano', AVAX: 'Avalanche', LINK: 'Chainlink' };
+let topSymbols = [];
+let newsRequest = 0;
 const SOCIAL_FEED = 'https://www.reddit.com/search.rss?q=crypto%20market&sort=new&t=day&limit=25';
 let socialFilter = 'all';
 const $feeds = (selector) => document.querySelector(selector);
@@ -15,8 +26,27 @@ function safeLink(value, allowedHosts) {
     return url.protocol === 'https:' && allowedHosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)) ? url.href : '';
   } catch { return ''; }
 }
+function parseFeedDate(value) {
+  const text = String(value || '');
+  // rss2json returns UTC timestamps without a zone marker.
+  return new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(text) ? `${text.replace(' ', 'T')}Z` : text);
+}
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function matchSymbols(title, symbols) {
+  return symbols.filter((symbol) => {
+    const name = ASSET_NAMES[symbol];
+    return new RegExp(`\\b${escapeRegExp(symbol)}\\b`).test(title)
+      || (name && new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i').test(title));
+  });
+}
+function newsFeedUrl(symbols) {
+  const terms = symbols.map((symbol) => ASSET_NAMES[symbol] || symbol).join(' OR ');
+  return `https://news.google.com/rss/search?q=${encodeURIComponent(`${terms} when:1d`)}&hl=en-US&gl=US&ceid=US:en`;
+}
 function relativeTime(value) {
-  const date = new Date(value);
+  const date = parseFeedDate(value);
   if (Number.isNaN(date.getTime())) return 'recent';
   const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60000));
   if (minutes < 1) return 'just now';
@@ -31,14 +61,14 @@ async function fetchFeed(feedUrl) {
   if (data.status !== 'ok' || !Array.isArray(data.items)) throw new Error(data.message || 'Feed is unavailable');
   return data.items;
 }
-function makeNewsItem(item) {
+function makeNewsItem(item, options = {}) {
   const article = document.createElement('article');
-  article.className = 'headline live-event';
+  article.className = `headline live-event${options.breaking ? ' breaking-event' : ''}`;
   const meta = document.createElement('div');
   meta.className = 'headline-meta';
   const tag = document.createElement('b');
   tag.className = 'category';
-  tag.textContent = 'MEDIA';
+  tag.textContent = options.breaking ? 'BREAKING' : (options.symbols || []).join(' · ') || 'MEDIA';
   const time = document.createElement('time');
   time.textContent = relativeTime(item.pubDate);
   meta.append(tag, time);
@@ -46,9 +76,9 @@ function makeNewsItem(item) {
   title.textContent = textOnly(item.title) || 'Untitled headline';
   const source = document.createElement('div');
   source.className = 'source';
-  source.textContent = textOnly(item.author || item.title?.split(' - ').at(-1) || 'Financial media');
+  source.textContent = options.source || textOnly(item.author || item.title?.split(' - ').at(-1) || 'Financial media');
   article.append(meta, title, source);
-  const link = safeLink(item.link, ['news.google.com']);
+  const link = safeLink(item.link, options.hosts || ['news.google.com']);
   if (link) {
     const anchor = document.createElement('a');
     anchor.className = 'event-coverage';
@@ -60,22 +90,57 @@ function makeNewsItem(item) {
   }
   return article;
 }
+function showNewsMessage(list, text) {
+  const message = document.createElement('p');
+  message.className = 'live-empty';
+  message.textContent = text;
+  list.replaceChildren(message);
+}
+function onTopAssets(symbols) {
+  topSymbols = symbols;
+  loadNews();
+}
 async function loadNews() {
   const list = $feeds('#news-list');
+  if (!topSymbols.length) return;
+  const symbols = topSymbols, request = ++newsRequest;
   try {
-    const items = await fetchFeed(NEWS_FEED);
-    list.replaceChildren(...items.slice(0, 18).map(makeNewsItem));
-    $feeds('#news-count').textContent = String(Math.min(items.length, 18)).padStart(2, '0');
+    const items = await fetchFeed(newsFeedUrl(symbols));
+    if (request !== newsRequest) return;
+    const matched = items.map((item) => ({ item, symbols: matchSymbols(textOnly(item.title), symbols) }))
+      .filter((entry) => entry.symbols.length).slice(0, NEWS_LIMIT);
+    if (matched.length) list.replaceChildren(...matched.map((entry) => makeNewsItem(entry.item, { symbols: entry.symbols })));
+    else showNewsMessage(list, `No recent headlines mention ${symbols.join(', ')}.`);
+    $feeds('#news-count').textContent = String(matched.length).padStart(2, '0');
     $feeds('#news-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   } catch (error) {
-    if (!list.querySelector('.headline')) {
-      const message = document.createElement('p');
-      message.className = 'live-empty';
-      message.textContent = `Media headlines are temporarily unavailable. ${error.message}`;
-      list.replaceChildren(message);
-    }
+    if (request !== newsRequest) return;
+    if (!list.querySelector('.headline')) showNewsMessage(list, `Media headlines are temporarily unavailable. ${error.message}`);
     $feeds('#news-updated').textContent = 'Feed unavailable';
   }
+}
+async function loadBreaking() {
+  const list = $feeds('#breaking-list');
+  const results = await Promise.allSettled(BREAKING_FEEDS.map((feed) => fetchFeed(feed.url).then((items) => items.map((item) => ({ item, feed })))));
+  const loaded = results.filter((result) => result.status === 'fulfilled');
+  const seen = new Set(), now = Date.now();
+  const fresh = loaded.flatMap((result) => result.value)
+    .map((entry) => ({ ...entry, time: parseFeedDate(entry.item.pubDate).getTime() }))
+    .filter((entry) => Number.isFinite(entry.time) && now - entry.time <= BREAKING_WINDOW_MS && entry.time <= now + 60000)
+    .sort((a, b) => b.time - a.time)
+    .filter((entry) => {
+      const key = textOnly(entry.item.title).toLowerCase();
+      return key && !seen.has(key) && seen.add(key);
+    }).slice(0, BREAKING_LIMIT);
+  if (!loaded.length) {
+    if (!list.querySelector('.headline')) showNewsMessage(list, 'Breaking news sources are temporarily unavailable.');
+    $feeds('#breaking-updated').textContent = 'Feeds unavailable';
+    return;
+  }
+  if (fresh.length) list.replaceChildren(...fresh.map((entry) => makeNewsItem(entry.item, { breaking: true, source: entry.feed.name, hosts: entry.feed.hosts })));
+  else showNewsMessage(list, 'No breaking stories in the last hour.');
+  const note = loaded.length < results.length ? ` · ${loaded.length}/${results.length} sources` : '';
+  $feeds('#breaking-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${note}`;
 }
 function postMood(item) {
   const title = textOnly(item.title).toLowerCase();
@@ -153,7 +218,8 @@ document.querySelectorAll('.social-filter').forEach((button) => button.addEventL
   document.querySelectorAll('.social-filter').forEach((item) => item.classList.toggle('active', item === button));
   renderSocial(socialItems);
 }));
-loadNews();
+loadBreaking();
 loadSocial();
 setInterval(loadNews, 120000);
+setInterval(loadBreaking, 180000);
 setInterval(loadSocial, 90000);

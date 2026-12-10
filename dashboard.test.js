@@ -10,8 +10,8 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'social-title', 'ticker-rows', 'news-list', 'trade-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=5"/);
-  assert.match(html, /src="feeds\.js\?v=1"/);
+  assert.match(html, /src="hyperliquid\.js\?v=6"/);
+  assert.match(html, /src="feeds\.js\?v=2"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -28,6 +28,7 @@ test('combines completed one-minute candles and makes partial results explicit',
     return elements.get(selector);
   }
   let failBinance = false, failBuilder = false;
+  const topCalls = [];
   const context = vm.createContext({
     document: { querySelector: element, addEventListener() {} },
     fetch: async (url, options) => {
@@ -65,15 +66,17 @@ test('combines completed one-minute candles and makes partial results explicit',
         ? [{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ markPx: '50000', dayNtlVlm: '100' }, { markPx: '2500', dayNtlVlm: '50' }]]
         : Array.from({ length: 15 }, (_, i) => ({ n: request.req.coin === 'BTC' ? 8 : request.req.coin === 'xyz:TSLA' ? 20 : 3, t: request.req.startTime + i * 60000 })) };
     },
-    AbortSignal, URL, console, setInterval(callback) { intervals.push(callback); }
+    AbortSignal, URL, console, setInterval(callback) { intervals.push(callback); },
+    onTopAssets(symbols) { topCalls.push(symbols); }
   });
   vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
   await new Promise(setImmediate);
   assert.match(element('#ticker-rows').innerHTML, /BTC/);
   assert.match(element('#ticker-rows').innerHTML, /ETH/);
-  assert.match(element('#ticker-rows').innerHTML, /xyz:TSLA/);
-  assert.match(element('#ticker-rows').innerHTML, /class="right mono ticks-cell">300<\/td>/);
-  assert.match(element('#ticker-rows').innerHTML, />TSLA<\/b>/);
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, /xyz:/);
+  assert.match(element('#ticker-rows').innerHTML, /class="right mono ticks-cell">360<\/td>/, 'builder and Binance TSLA are combined');
+  assert.equal((element('#ticker-rows').innerHTML.match(/>TSLA<\/b>/g) || []).length, 1);
+  assert.equal(topCalls.at(-1).join(), 'BTC,TSLA,ETH');
   assert.match(element('#ticker-rows').innerHTML, /class="right mono ticks-cell">570<\/td>/);
   assert.match(element('#ticker-rows').innerHTML, /cryptocurrency-icons@master\/32\/color\/btc\.png/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /class="rank"|PERP/);
@@ -93,7 +96,7 @@ test('combines completed one-minute candles and makes partial results explicit',
   failBuilder = true;
   await vm.runInContext('refreshMarkets()', context);
   assert.match(element('#market-status').textContent, /Hyperliquid: PARTIAL 2\/2 scanned/);
-  assert.doesNotMatch(element('#ticker-rows').innerHTML, /xyz:TSLA/);
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, /TSLA/);
 
   assert.equal(vm.runInContext(`sumCandles(
     Array.from({length: 15}, (_, i) => ({t: 900000 + i * 60000, n: i + 1})),
@@ -113,4 +116,44 @@ test('combines completed one-minute candles and makes partial results explicit',
   element('#search').value = 'COIN10';
   element('#search').handlers.input();
   assert.equal(element('#ticker-rows').innerHTML, '', 'search stays within the top 10');
+});
+
+test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
+  const lists = new Map();
+  function element(selector) {
+    if (!lists.has(selector)) lists.set(selector, { textContent: '', children: [], replaceChildren(...items) { this.children = items; }, querySelector() { return null; }, addEventListener() {} });
+    return lists.get(selector);
+  }
+  const stamp = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+  const now = Date.now();
+  const items = {
+    google: [{ title: 'Bitcoin jumps - Reuters', pubDate: stamp(now - 600000), link: 'https://news.google.com/a' },
+      { title: 'Unrelated gadget review - Verge', pubDate: stamp(now - 600000), link: 'https://news.google.com/b' },
+      { title: 'TSLA deliveries beat - CNBC', pubDate: stamp(now - 600000), link: 'https://news.google.com/c' }],
+    fresh: [{ title: 'Fresh story', pubDate: stamp(now - 300000), link: 'https://decrypt.co/1' }],
+    old: [{ title: 'Old story', pubDate: stamp(now - 7200000), link: 'https://decrypt.co/2' }]
+  };
+  const context = vm.createContext({
+    document: { querySelector: element, querySelectorAll: () => [], createElement: () => ({ append() {}, set className(v) {}, set textContent(v) {}, set innerHTML(v) { this.html = v; }, get content() { return { textContent: this.html }; } }) },
+    fetch: async url => {
+      const feed = decodeURIComponent(url.split('rss_url=')[1]);
+      const data = feed.includes('decrypt') ? [...items.fresh, ...items.old] : feed.includes('cointelegraph') ? items.fresh : feed.includes('coindesk') ? null : items.google;
+      return data ? { ok: true, json: async () => ({ status: 'ok', items: data }) } : { ok: false, status: 500 };
+    },
+    AbortSignal, URL, Intl, console, setInterval() {}
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
+  assert.equal(vm.runInContext("matchSymbols('Bitcoin jumps as ETH slips', ['BTC', 'ETH', 'SOL']).join()", context), 'BTC,ETH');
+  assert.equal(vm.runInContext("matchSymbols('Methodology of Ethics', ['ETH'])", context).length, 0);
+  assert.equal(vm.runInContext("parseFeedDate('2026-12-10 15:00:00').toISOString()", context), '2026-12-10T15:00:00.000Z');
+  assert.match(decodeURIComponent(vm.runInContext("newsFeedUrl(['BTC', 'TSLA'])", context)), /Bitcoin OR TSLA when:1d/);
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.equal(element('#breaking-list').children.length, 4, "stale and duplicate stories are dropped");
+  assert.match(element('#breaking-updated').textContent, /3\/4 sources/);
+  context.onTopAssets(['BTC', 'TSLA']);
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.equal(element('#news-list').children.length, 2, 'only headlines mentioning top markets remain');
+  assert.equal(element('#news-count').textContent, '02');
 });

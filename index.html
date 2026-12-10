@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=3">
-  <script src="hyperliquid.js?v=5" defer></script>
-  <script src="feeds.js?v=1" defer></script>
+  <link rel="stylesheet" href="dashboard.css?v=4">
+  <script src="hyperliquid.js?v=6" defer></script>
+  <script src="feeds.js?v=2" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -47,7 +47,7 @@
             <p class="live-empty" id="empty" hidden>No matching markets.</p>
           </div>
           <p class="panel-footnote" id="market-status" role="status">Connecting to Hyperliquid…</p>
-          <p class="panel-footnote">Trades in the last 15 completed UTC minutes, refreshed about once a minute. Up to 50 markets by 24-hour volume are sampled per exchange, including Hyperliquid builder markets. Stock-linked markets are perpetual contracts, not shares. Builder markets keep their DEX prefix and are not combined with other markets. Prices are Hyperliquid mark or Binance last; other USDC and USDT markets are combined by exact asset symbol.</p>
+          <p class="panel-footnote">Trades in the last 15 completed UTC minutes, refreshed about once a minute. Up to 50 markets by 24-hour volume are sampled per exchange, including Hyperliquid builder markets. Stock-linked markets are perpetual contracts, not shares. Builder markets show without their DEX prefix and are combined with same-ticker markets. Prices are Hyperliquid mark or Binance last; other USDC and USDT markets are combined by exact asset symbol.</p>
           <a class="panel-action" href="perp-watch.html">Explore Perp Watch <span aria-hidden="true">↗</span></a>
         </section>
 
@@ -56,10 +56,12 @@
             <div><p class="panel-kicker"><span>02</span> IN THE LOOP</p><h2 id="news-title">News <span>↗</span></h2></div>
             <span class="count"><b id="news-count">00</b> STORIES</span>
           </header>
-          <p class="panel-description">The latest crypto headlines from across the web.</p>
-          <div class="feed-heading"><span>LATEST HEADLINES</span><span id="news-updated">Connecting…</span></div>
-          <div class="feed-list" id="news-list" aria-live="polite"><p class="live-empty">Loading headlines…</p></div>
-          <p class="panel-footnote">Crypto news via Google News RSS. Open a story to read the source.</p>
+          <p class="panel-description">Breaking crypto stories, plus headlines for the top 10 markets.</p>
+          <div class="feed-heading"><span>BREAKING · LAST HOUR</span><span id="breaking-updated">Connecting…</span></div>
+          <div class="feed-list breaking-list" id="breaking-list" aria-live="polite"><p class="live-empty">Loading breaking news…</p></div>
+          <div class="feed-heading"><span>TOP 10 MARKET HEADLINES</span><span id="news-updated">Connecting…</span></div>
+          <div class="feed-list" id="news-list" aria-live="polite"><p class="live-empty">Waiting for top markets…</p></div>
+          <p class="panel-footnote">Headlines are matched by title to the markets above. Breaking stories come from Cointelegraph, CoinDesk, Decrypt and Google News RSS via rss2json and refresh every few minutes. Open a story to read the source.</p>
         </section>
 
         <section class="panel social-panel" aria-labelledby="social-title">

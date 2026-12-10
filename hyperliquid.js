@@ -13,9 +13,13 @@ const sources = {
   Binance: { records: [], status: 'WAITING', scanned: 0, total: 0 }
 };
 let refreshing = false;
+let topKey = '';
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+function assetLabel(coin) {
+  return String(coin).split(':').at(-1);
 }
 function price(value) {
   return `$${value.toLocaleString('en-US', { minimumFractionDigits: value >= 1 ? 2 : 4, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
@@ -123,19 +127,27 @@ function renderMarkets() {
   for (const [source, state] of Object.entries(sources)) {
     for (const record of state.records) {
       if (Date.now() - record.end > 3 * MINUTE_MS) continue;
-      if (!combined.has(record.coin)) combined.set(record.coin, { coin: record.coin });
-      combined.get(record.coin)[source] = record;
+      const coin = assetLabel(record.coin);
+      const item = combined.get(coin) || { coin, count: 0 };
+      item.count += record.count;
+      const better = !item.record || (source === 'Hyperliquid' && item.source !== 'Hyperliquid')
+        || (source === item.source && record.volume > item.record.volume);
+      if (better) { item.record = record; item.source = source; }
+      combined.set(coin, item);
     }
   }
-  const all = [...combined.values()].map(item => ({ ...item, count: (item.Hyperliquid?.count ?? 0) + (item.Binance?.count ?? 0) }))
-    .sort((a, b) => b.count - a.count || a.coin.localeCompare(b.coin));
+  const all = [...combined.values()].sort((a, b) => b.count - a.count || a.coin.localeCompare(b.coin));
+  const top = all.slice(0, DISPLAY_LIMIT).map(item => item.coin);
+  if (top.length && top.join(',') !== topKey) {
+    topKey = top.join(',');
+    if (typeof onTopAssets === 'function') onTopAssets(top);
+  }
   const query = $('#search').value.trim().toLowerCase();
   const visible = all.slice(0, DISPLAY_LIMIT).filter(item => item.coin.toLowerCase().includes(query));
   $('#ticker-rows').innerHTML = visible.map(item => {
-    const preferred = item.Hyperliquid || item.Binance;
     const icon = /^[a-z0-9]+$/i.test(item.coin) ? `<img src="https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@master/32/color/${item.coin.toLowerCase()}.png" alt="" loading="lazy">` : '';
-    const initial = item.coin.split(':').at(-1).slice(0, 1).toUpperCase();
-    return `<tr><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell">${price(preferred.price)}</td><td class="right mono ticks-cell">${item.count.toLocaleString('en-US')}</td></tr>`;
+    const initial = item.coin.slice(0, 1).toUpperCase();
+    return `<tr><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell">${price(item.record.price)}</td><td class="right mono ticks-cell">${item.count.toLocaleString('en-US')}</td></tr>`;
   }).join('');
   $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove()));
   $('#empty').hidden = visible.length > 0 || all.length === 0;
