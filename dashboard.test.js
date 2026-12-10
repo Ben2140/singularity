@@ -10,8 +10,8 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=8"/);
-  assert.match(html, /src="feeds\.js\?v=6"/);
+  assert.match(html, /src="hyperliquid\.js\?v=9"/);
+  assert.match(html, /src="feeds\.js\?v=7"/);
   assert.match(html, /src="liquidations\.js\?v=4"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);

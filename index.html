@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=9">
-  <script src="hyperliquid.js?v=8" defer></script>
-  <script src="feeds.js?v=6" defer></script>
+  <link rel="stylesheet" href="dashboard.css?v=10">
+  <script src="hyperliquid.js?v=9" defer></script>
+  <script src="feeds.js?v=7" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
   <script src="liquidations.js?v=4" defer></script>
 </head>
@@ -48,9 +48,7 @@
             <p class="live-empty" id="market-loading">Loading exchange candles…</p>
             <p class="live-empty" id="empty" hidden>No matching markets.</p>
           </div>
-          <p class="panel-footnote" id="market-status" role="status">Connecting to Hyperliquid…</p>
-          <p class="panel-footnote">Ranked by trades in the last 15 completed UTC minutes (not shown), refreshed about once a minute. 24h % is the venue's price change over 24 hours. Up to 50 markets by 24-hour volume are sampled per exchange, including Hyperliquid builder markets. Stock-linked markets are perpetual contracts, not shares. Builder markets show without their DEX prefix and are combined with same-ticker markets. Prices are Hyperliquid mark or Binance last; other USDC and USDT markets are combined by exact asset symbol.</p>
-          <a class="panel-action" href="perp-watch.html">Explore Perp Watch <span aria-hidden="true">↗</span></a>
+          <p class="panel-footnote" id="market-status" role="status" hidden>Connecting to Hyperliquid…</p>
         </section>
 
         <section class="panel news-panel" aria-labelledby="news-title">
@@ -63,7 +61,6 @@
           <div class="feed-list breaking-list" id="breaking-list" aria-live="polite"><p class="live-empty">Loading breaking news…</p></div>
           <div class="feed-heading"><span>TOP 10 MARKET HEADLINES</span><span id="news-updated">Connecting…</span></div>
           <div class="feed-list" id="news-list" aria-live="polite"><p class="live-empty">Waiting for top markets…</p></div>
-          <p class="panel-footnote">Headlines are matched by title to the markets above. Breaking stories come from X accounts (@tradfi, @DeItaone, @FirstSquawk, @financialjuice, @unusual_whales), the public Telegram channels @trad_fin and @unfolded, Cointelegraph, CoinDesk, Decrypt and Google News. X posts use the unofficial public timeline embed and Telegram pages are read, both through public CORS proxies, so they can be unavailable or rate-limited; RSS goes via rss2json. Replies and reposts are skipped, and sources refresh about every 90 seconds. Stories from the last hour are tagged BREAKING; until newer ones arrive, the most recent older stories stay visible as LATEST. Open a story to read the source.</p>
         </section>
 
         <section class="panel liquidation-panel" aria-labelledby="liquidations-title">
@@ -71,7 +68,6 @@
             <div><p class="panel-kicker"><span>03</span> THE SQUEEZE</p><h2 id="liquidations-title">Liquidations <span>↗</span></h2></div>
             <div class="badge social-badge"><span id="flow-state">CONNECTING</span></div>
           </header>
-          <p class="panel-description">Crypto and stock-linked perpetual liquidations of $10,000 or more on Hyperliquid, Bybit and Bitget.</p>
           <div class="social-filters" role="group" aria-label="Filter liquidations by exchange">
             <button type="button" class="liq-filter active" data-exchange="all" aria-pressed="true">ALL</button>
             <button type="button" class="liq-filter" data-exchange="Hyperliquid" aria-pressed="false">HYPERLIQUID</button>
@@ -80,8 +76,7 @@
           </div>
           <div class="feed-heading"><span>LIVE · NEWEST FIRST</span><span><b id="liquidation-count">00</b> SHOWN</span></div>
           <div class="feed-list" id="liquidation-list" aria-live="polite"><p class="live-empty">Connecting to liquidation feeds…</p></div>
-          <p class="panel-footnote" id="liquidation-status" role="status">Connecting…</p>
-          <p class="panel-footnote">Only liquidations seen while this page is open are shown (up to 60, last 5 minutes at arrival). Bybit covers the top 150 USDT perpetuals by turnover and Bitget its USDT futures feed; both may be sampled or aggregated by the exchange. Hyperliquid has no public liquidation stream, so large trades in the top 40 markets, including builder-deployed stock-linked markets, are checked against account fills (about one account every 2 seconds) and may be missed. Stock-linked markets are perpetual contracts, not shares.</p>
+          <p class="panel-footnote" id="liquidation-status" role="status" hidden>Connecting…</p>
         </section>
       </div>
     </main>
