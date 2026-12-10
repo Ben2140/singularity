@@ -204,11 +204,10 @@ async function loadNews() {
       $feeds('#news-count').textContent = String(matched.length).padStart(2, '0');
       $feeds('#news-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     } else if (!list.querySelector('.headline')) {
-      showNewsMessage(list, `No recent headlines mention ${symbols.join(', ')}.`);
+      $feeds('#news-updated').textContent = 'No matching headlines';
     }
   } catch (error) {
     if (request !== newsRequest) return;
-    if (!list.querySelector('.headline')) list.replaceChildren();
     $feeds('#news-updated').textContent = list.querySelector('.headline') ? 'Saved · retrying…' : 'Retrying…';
   }
 }

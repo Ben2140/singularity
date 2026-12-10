@@ -9,10 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=10">
+  <link rel="stylesheet" href="dashboard.css?v=11">
   <script src="feed-cache.js?v=1" defer></script>
   <script src="hyperliquid.js?v=9" defer></script>
-  <script src="feeds.js?v=8" defer></script>
+  <script src="feeds.js?v=9" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
   <script src="liquidations.js?v=5" defer></script>
 </head>
@@ -61,7 +61,20 @@
           <div class="feed-heading"><span>BREAKING · LATEST FIRST</span><span id="breaking-updated">Connecting…</span></div>
           <div class="feed-list breaking-list" id="breaking-list" aria-live="polite"><p class="live-empty">Loading breaking news…</p></div>
           <div class="feed-heading"><span>TOP 10 MARKET HEADLINES</span><span id="news-updated">Connecting…</span></div>
-          <div class="feed-list" id="news-list" aria-live="polite"><p class="live-empty">Waiting for top markets…</p></div>
+          <div class="feed-list" id="news-list" aria-live="polite">
+            <div class="news-fallback">
+              <p><b>Top Prop Firms/Discounts</b><br>
+                <a href="https://portal.breakoutprop.com/buy-evaluation?ref=C371580" target="_blank" rel="noopener noreferrer">Breakout Prop</a> ·
+                <a href="https://app.propr.xyz/r/CR2140" target="_blank" rel="noopener noreferrer">Propr</a> ·
+                <a href="https://proinvite.kraken.com/9f1e/f3vjjywb" target="_blank" rel="noopener noreferrer">Kraken Pro</a>
+              </p>
+              <p><b>Trade with Smart Money on</b><br>
+                <a href="https://hyperdash.com/join/benanh" target="_blank" rel="noopener noreferrer">Hyperdash</a> /
+                <a href="https://app.based.one/r/CR2140" target="_blank" rel="noopener noreferrer">BasedApp</a> /
+                <a href="https://app.hyperliquid.xyz/join/CR2140" target="_blank" rel="noopener noreferrer">HyperLiquid</a>
+              </p>
+            </div>
+          </div>
         </section>
 
         <section class="panel liquidation-panel" aria-labelledby="liquidations-title">
