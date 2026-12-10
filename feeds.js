@@ -13,7 +13,12 @@ const BREAKING_FEEDS = [
 const ASSET_NAMES = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'Ripple', DOGE: 'Dogecoin', BNB: 'BNB', HYPE: 'Hyperliquid', ADA: 'Cardano', AVAX: 'Avalanche', LINK: 'Chainlink' };
 let topSymbols = [];
 let newsRequest = 0;
-const SOCIAL_FEED = 'https://www.reddit.com/search.rss?q=crypto%20market&sort=new&t=day&limit=25';
+const SOCIAL_FEEDS = [
+  { name: 'Reddit · r/BitcoinMarkets', url: 'https://www.reddit.com/r/BitcoinMarkets/new/.rss?limit=25', hosts: ['reddit.com'] },
+  { name: 'Reddit · r/CryptoCurrency', url: 'https://www.reddit.com/r/CryptoCurrency/new/.rss?limit=25', hosts: ['reddit.com'] },
+  { name: 'Telegram · @trad_fin', telegram: 'trad_fin', hosts: ['t.me'] },
+  { name: 'Telegram · @unfolded', telegram: 'unfolded', hosts: ['t.me'] }
+];
 let socialFilter = 'all';
 const $feeds = (selector) => document.querySelector(selector);
 
@@ -170,37 +175,41 @@ async function loadBreaking() {
   const note = loaded.length < results.length ? ` · ${loaded.length}/${results.length} sources` : '';
   $feeds('#breaking-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${note}`;
 }
-function postMood(item) {
-  const title = textOnly(item.title).toLowerCase();
-  if (/\b(short|bear|sell|dump|down|crash|puts)\b/.test(title)) return 'bearish';
-  if (/\b(long|bull|buy|pump|up|breakout|calls)\b/.test(title)) return 'bullish';
-  return 'neutral';
+function socialCall(item) {
+  const title = textOnly(item.title);
+  const symbols = matchSymbols(title, [...new Set([...Object.keys(ASSET_NAMES), ...topSymbols])]);
+  const bullish = /\b(long|longing|buy|buying|bought|bullish)\b/i.test(title);
+  const bearish = /\b(short|shorting|sell|selling|sold|bearish)\b/i.test(title);
+  if (!symbols.length || bullish === bearish || /\b(no|not|never|don't|do not)\s+(?:\w+\s+){0,2}(long|longing|buy|buying|bought|bullish|short|shorting|sell|selling|sold|bearish)\b/i.test(title)) return null;
+  return { symbols, mood: bullish ? 'bullish' : 'bearish' };
 }
-function makeSocialPost(item) {
+function makeSocialPost(entry) {
+  const { item, feed, call, link } = entry;
   const article = document.createElement('article');
   article.className = 'post live-trade';
   const head = document.createElement('div');
   head.className = 'post-head';
-  const mood = postMood(item);
   const avatar = document.createElement('span');
-  avatar.className = `avatar ${mood === 'bearish' ? 'orange' : 'green'}`;
-  avatar.textContent = 'r/';
+  avatar.className = 'avatar';
+  avatar.textContent = feed.telegram ? 'TG' : 'r/';
   const author = document.createElement('div');
   author.className = 'author';
   const name = document.createElement('b');
-  name.textContent = item.author || 'Reddit user';
+  name.textContent = textOnly(item.author) || feed.name;
   const age = document.createElement('small');
   age.textContent = relativeTime(item.pubDate);
   author.append(name, age);
-  head.append(avatar, author);
+  const tag = document.createElement('span');
+  tag.className = `social-tag ${call.mood}`;
+  tag.textContent = `POSSIBLE ${call.mood === 'bullish' ? 'LONG / BUY' : 'SHORT / SELL'} · ${call.symbols.join(', ')}`;
+  head.append(avatar, author, tag);
   const title = document.createElement('p');
   title.textContent = textOnly(item.title) || 'Untitled post';
   const footer = document.createElement('div');
   footer.className = 'post-foot';
   const community = document.createElement('span');
-  community.textContent = 'REDDIT · SOCIAL';
+  community.textContent = feed.name;
   footer.append(community);
-  const link = safeLink(item.link, ['reddit.com', 'www.reddit.com']);
   if (link) {
     const anchor = document.createElement('a');
     anchor.href = link;
@@ -209,7 +218,7 @@ function makeSocialPost(item) {
     anchor.textContent = 'Open post ↗';
     footer.append(anchor);
   }
-  article.dataset.mood = mood;
+  article.dataset.mood = call.mood;
   article.append(head, title, footer);
   return article;
 }
@@ -225,25 +234,44 @@ function renderSocial(items) {
   }
 }
 let socialItems = [];
+let socialRequest = 0;
 async function loadSocial() {
-  try {
-    const items = await fetchFeed(SOCIAL_FEED);
-    socialItems = items.slice(0, 30).map(makeSocialPost);
-    renderSocial(socialItems);
-    $feeds('#flow-state').textContent = 'LIVE';
-  } catch (error) {
+  const request = ++socialRequest;
+  const results = await Promise.allSettled(SOCIAL_FEEDS.map((feed) =>
+    (feed.telegram ? fetchTelegram(feed.telegram) : fetchFeed(feed.url))
+      .then((items) => items.map((item) => ({ item, feed })))));
+  if (request !== socialRequest) return;
+  const failed = SOCIAL_FEEDS.filter((_, index) => results[index].status === 'rejected');
+  if (failed.length === SOCIAL_FEEDS.length) {
     $feeds('#flow-state').textContent = 'UNAVAILABLE';
-    if (!socialItems.length) {
-      const message = document.createElement('p');
-      message.className = 'live-empty';
-      message.textContent = `Social posts are temporarily unavailable. ${error.message}`;
-      $feeds('#trade-list').replaceChildren(message);
-    }
+    $feeds('#social-status').textContent = socialItems.length ? 'All sources unavailable; showing the previous results.' : 'All social sources are unavailable.';
+    if (!socialItems.length) showNewsMessage($feeds('#trade-list'), 'Social sources are temporarily unavailable.');
+    return;
   }
+  const seen = new Set(), now = Date.now();
+  const entries = results.filter((result) => result.status === 'fulfilled').flatMap((result) => result.value)
+    .map((entry) => ({ ...entry, call: socialCall(entry.item), time: parseFeedDate(entry.item.pubDate).getTime(), link: safeLink(entry.item.link, entry.feed.hosts) }))
+    .filter((entry) => entry.call && entry.link && Number.isFinite(entry.time) && now - entry.time <= 24 * 60 * 60 * 1000 && entry.time <= now + 60000)
+    .sort((a, b) => b.time - a.time)
+    .filter((entry) => {
+      const url = new URL(entry.link);
+      const key = `${url.hostname}${url.pathname}`.replace(/\/+$/, '').toLowerCase();
+      return !seen.has(key) && seen.add(key);
+    }).slice(0, 30);
+  socialItems = entries.map(makeSocialPost);
+  renderSocial(socialItems);
+  $feeds('#flow-state').textContent = failed.length ? 'PARTIAL' : 'UPDATED';
+  $feeds('#social-status').textContent = failed.length
+    ? `Unavailable: ${failed.map((feed) => feed.name).join(', ')}.`
+    : 'All public sources updated.';
 }
 document.querySelectorAll('.social-filter').forEach((button) => button.addEventListener('click', () => {
   socialFilter = button.dataset.social;
-  document.querySelectorAll('.social-filter').forEach((item) => item.classList.toggle('active', item === button));
+  document.querySelectorAll('.social-filter').forEach((item) => {
+    item.classList.toggle('active', item === button);
+    item.setAttribute('aria-pressed', String(item === button));
+  });
+  if ($feeds('#flow-state').textContent === 'UNAVAILABLE' && !socialItems.length) return;
   renderSocial(socialItems);
 }));
 loadBreaking();
