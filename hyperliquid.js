@@ -1,144 +1,150 @@
-const HL_INFO = 'https://api.hyperliquid.xyz/info';
-const HL_WS = 'wss://api.hyperliquid.xyz/ws';
-const CANDLES_TO_SCAN = 50;
-const TOP_LIMIT = 10;
-const CANDLE_REFRESH_MS = 60000;
-const $ = (selector) => document.querySelector(selector);
-let markets = [];
-let marketSocket;
-let socketRetry = 0;
-let snapshotBusy = false;
-let candlesBusy = false;
+'use strict';
 
-function setConnectionStatus(status) {
-  $('#connection-state').textContent = status;
-  $('#market-live-dot').classList.toggle('live', status === 'LIVE');
-}
-function safeNumber(value) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
+const HL_INFO = 'https://api.hyperliquid.xyz/info';
+const BINANCE_API = 'https://fapi.binance.com';
+const CANDLE_MS = 15 * 60 * 1000;
+const SCAN_LIMIT = 50;
+const DISPLAY_LIMIT = 25;
+const REFRESH_MS = 60000;
+const $ = selector => document.querySelector(selector);
+const sources = {
+  Hyperliquid: { records: [], status: 'WAITING', scanned: 0, total: 0 },
+  Binance: { records: [], status: 'WAITING', scanned: 0, total: 0 }
+};
+let refreshing = false;
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 function price(value) {
-  const amount = safeNumber(value);
-  return `$${amount.toLocaleString('en-US', { minimumFractionDigits: amount >= 1 ? 2 : 4, maximumFractionDigits: amount >= 1 ? 2 : 6 })}`;
+  return `$${value.toLocaleString('en-US', { minimumFractionDigits: value >= 1 ? 2 : 4, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
 }
-function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+function candleStart() {
+  return Math.floor(Date.now() / CANDLE_MS) * CANDLE_MS;
 }
-async function postInfo(payload) {
-  const response = await fetch(HL_INFO, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(15000)
-  });
-  if (!response.ok) throw new Error(`Hyperliquid returned HTTP ${response.status}`);
+function tradeCount(value) {
+  if (value === null || value === '' || value === undefined) return null;
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
+async function getJSON(url, options = {}) {
+  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
-function renderMarkets() {
-  const query = $('#search').value.trim().toLowerCase();
-  const ranked = [...markets].filter((market) => Number.isFinite(market.trades15m)).sort((a, b) => b.trades15m - a.trades15m);
-  const visible = ranked.filter((market) => market.coin.toLowerCase().includes(query)).slice(0, TOP_LIMIT);
-  $('#ticker-rows').innerHTML = visible.map((market, index) => `<tr><td class="rank">${String(index + 1).padStart(2, '0')}</td><td><b class="symb">${escapeHTML(market.coin)}</b><small class="company">PERP</small></td><td class="right mono price-cell">${price(market.mark)}</td><td class="right mono ticks-cell">${market.trades15m.toLocaleString('en-US')}</td></tr>`).join('');
-  $('#empty').hidden = visible.length > 0 || ranked.length === 0;
-  $('#market-loading').hidden = ranked.length > 0;
-  $('#market-count').textContent = `${ranked.length} PAIRS SCANNED`;
+function hlInfo(body) {
+  return getJSON(HL_INFO, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
-async function refreshCandles() {
-  if (candlesBusy || !markets.length) return;
-  candlesBusy = true;
-  try {
-    const candidates = [...markets].sort((a, b) => b.volume - a.volume).slice(0, CANDLES_TO_SCAN);
-    const endTime = Date.now();
-    const startTime = endTime - 30 * 60 * 1000;
-    let cursor = 0;
-    const workers = Array.from({ length: 4 }, async () => {
-      while (cursor < candidates.length) {
-        const market = candidates[cursor++];
-        try {
-          const candles = await postInfo({ type: 'candleSnapshot', req: { coin: market.coin, interval: '15m', startTime, endTime } });
-          if (!Array.isArray(candles) || !candles.length) continue;
-          const candle = candles[candles.length - 1];
-          const open = safeNumber(candle.o);
-          const close = safeNumber(candle.c);
-          if (open <= 0 || !Number.isFinite(Number(candle.n))) continue;
-          market.candleOpen = open;
-          market.trades15m = Math.max(0, Math.trunc(safeNumber(candle.n)));
-          market.candleTime = safeNumber(candle.t);
-          if (!market.mark && close > 0) market.mark = close;
-        } catch (error) {
-          console.warn(`Could not load 15-minute trade count for ${market.coin}`, error);
-        }
+async function scanCandidates(candidates, load) {
+  let cursor = 0;
+  const records = [];
+  await Promise.all(Array.from({ length: Math.min(4, candidates.length) }, async () => {
+    while (cursor < candidates.length) {
+      const candidate = candidates[cursor++];
+      try {
+        const record = await load(candidate);
+        if (record) records.push(record);
+      } catch (error) {
+        console.warn(`Could not load ${candidate.symbol} trades`, error);
       }
-    });
-    await Promise.all(workers);
-    renderMarkets();
-    $('#market-updated').textContent = `UPDATED ${new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }).format(new Date())} UTC`;
-    const scanned = candidates.filter((market) => Number.isFinite(market.trades15m)).length;
-    $('#market-status').textContent = scanned ? `Showing top 10 of ${scanned} scanned Hyperliquid perpetuals · latest 15m candle` : '15-minute trade counts unavailable';
-  } finally {
-    candlesBusy = false;
+    }
+  }));
+  return records;
+}
+async function loadHyperliquid() {
+  const response = await hlInfo({ type: 'metaAndAssetCtxs' });
+  if (!Array.isArray(response?.[0]?.universe) || !Array.isArray(response[1])) throw new Error('Unexpected market response');
+  const candidates = response[0].universe.map((asset, index) => {
+    const context = response[1][index] || {};
+    return { symbol: asset.name, coin: asset.name, price: Number(context.markPx), volume: Number(context.dayNtlVlm) };
+  }).filter(item => typeof item.symbol === 'string' && Number.isFinite(item.price) && item.price > 0 && Number.isFinite(item.volume) && item.volume >= 0)
+    .sort((a, b) => b.volume - a.volume).slice(0, SCAN_LIMIT);
+  if (!candidates.length) throw new Error('No eligible perpetual markets');
+  const records = await scanCandidates(candidates, async market => {
+    const now = Date.now(), start = Math.floor(now / CANDLE_MS) * CANDLE_MS;
+    const candles = await hlInfo({ type: 'candleSnapshot', req: { coin: market.coin, interval: '15m', startTime: start, endTime: now } });
+    if (!Array.isArray(candles)) throw new Error('Unexpected candle response');
+    const candle = candles.find(item => Number(item.t) === start);
+    const count = tradeCount(candle?.n);
+    return count === null ? null : { ...market, count, candle: start };
+  });
+  return { records, total: candidates.length };
+}
+async function loadBinance() {
+  const [info, tickers] = await Promise.all([
+    getJSON(`${BINANCE_API}/fapi/v1/exchangeInfo`),
+    getJSON(`${BINANCE_API}/fapi/v1/ticker/24hr`)
+  ]);
+  if (!Array.isArray(info?.symbols) || !Array.isArray(tickers)) throw new Error('Unexpected market response');
+  const eligible = new Map(info.symbols.filter(item => item.contractType === 'PERPETUAL' && item.status === 'TRADING'
+    && item.quoteAsset === 'USDT' && item.marginAsset === 'USDT'
+    && typeof item.baseAsset === 'string' && item.symbol === `${item.baseAsset}USDT`)
+    .map(item => [item.symbol, item.baseAsset]));
+  const candidates = tickers.filter(item => eligible.has(item.symbol) && Number.isFinite(Number(item.lastPrice))
+    && Number(item.lastPrice) > 0 && Number.isFinite(Number(item.quoteVolume)) && Number(item.quoteVolume) >= 0)
+    .map(item => ({ symbol: item.symbol, coin: eligible.get(item.symbol), price: Number(item.lastPrice), volume: Number(item.quoteVolume) }))
+    .sort((a, b) => b.volume - a.volume).slice(0, SCAN_LIMIT);
+  if (!candidates.length) throw new Error('No eligible perpetual markets');
+  const records = await scanCandidates(candidates, async market => {
+    const start = candleStart();
+    const candles = await getJSON(`${BINANCE_API}/fapi/v1/klines?symbol=${encodeURIComponent(market.symbol)}&interval=15m&limit=1`);
+    if (!Array.isArray(candles)) throw new Error('Unexpected candle response');
+    const candle = candles.find(item => Array.isArray(item) && Number(item[0]) === start);
+    const count = tradeCount(candle?.[8]);
+    return count === null ? null : { ...market, count, candle: start };
+  });
+  return { records, total: candidates.length };
+}
+function renderMarkets() {
+  const start = candleStart(), combined = new Map();
+  for (const [source, state] of Object.entries(sources)) {
+    for (const record of state.records) {
+      if (record.candle !== start) continue;
+      if (!combined.has(record.coin)) combined.set(record.coin, { coin: record.coin });
+      combined.get(record.coin)[source] = record;
+    }
   }
+  const all = [...combined.values()].map(item => ({ ...item, count: (item.Hyperliquid?.count ?? 0) + (item.Binance?.count ?? 0) }))
+    .sort((a, b) => b.count - a.count || a.coin.localeCompare(b.coin));
+  const query = $('#search').value.trim().toLowerCase();
+  const visible = all.filter(item => item.coin.toLowerCase().includes(query)).slice(0, DISPLAY_LIMIT);
+  $('#ticker-rows').innerHTML = visible.map((item, index) => {
+    const preferred = item.Hyperliquid || item.Binance;
+    const breakdown = [item.Hyperliquid && `HL ${item.Hyperliquid.count.toLocaleString('en-US')}`,
+      item.Binance && `BIN ${item.Binance.count.toLocaleString('en-US')}`].filter(Boolean).join(' + ');
+    return `<tr><td class="rank">${String(index + 1).padStart(2, '0')}</td><td><b class="symb">${escapeHTML(item.coin)}</b><small class="company">PERP</small></td><td class="right mono price-cell">${price(preferred.price)}<small class="exchange-detail">${item.Hyperliquid ? 'HL MARK' : 'BIN LAST'}</small></td><td class="right mono ticks-cell">${item.count.toLocaleString('en-US')}<small class="exchange-detail">${breakdown}</small></td></tr>`;
+  }).join('');
+  $('#empty').hidden = visible.length > 0 || all.length === 0;
+  $('#market-loading').hidden = all.length > 0;
+  $('#market-loading').textContent = refreshing ? 'Loading exchange candles…' : 'No current candle counts available. Retrying…';
+  $('#market-count').textContent = `${all.length} ASSETS WITH COUNTS`;
+  const details = Object.entries(sources).map(([name, value]) => `${name}: ${value.status}${value.total ? ` ${value.scanned}/${value.total} scanned` : ''}`).join(' · ');
+  $('#market-status').textContent = `${details}. Counts cover available sampled markets only; missing exchanges are not included.`;
+  const ready = Object.values(sources).some(value => value.records.some(record => record.candle === start));
+  $('#connection-state').textContent = ready ? 'DATA AVAILABLE' : refreshing ? 'LOADING' : 'UNAVAILABLE';
+  $('#market-live-dot').classList.toggle('live', ready);
 }
 async function refreshMarkets() {
-  if (snapshotBusy) return;
-  snapshotBusy = true;
-  try {
-    const response = await postInfo({ type: 'metaAndAssetCtxs' });
-    const meta = response[0];
-    const contexts = response[1];
-    if (!Array.isArray(meta?.universe) || !Array.isArray(contexts)) throw new Error('Unexpected market response.');
-    const previous = new Map(markets.map((market) => [market.coin, market]));
-    markets = meta.universe.map((asset, index) => {
-      const context = contexts[index] || {};
-      const old = previous.get(asset.name);
-      return {
-        coin: asset.name,
-        mark: safeNumber(context.markPx || context.midPx || old?.mark),
-        volume: safeNumber(context.dayNtlVlm),
-        trades15m: old?.trades15m ?? Number.NaN
-      };
-    }).filter((market) => market.mark > 0);
-    setConnectionStatus('LIVE');
-    $('#market-status').textContent = 'Loading 15-minute trade counts…';
+  if (refreshing) return;
+  refreshing = true;
+  renderMarkets();
+  await Promise.all(Object.entries({ Hyperliquid: loadHyperliquid, Binance: loadBinance }).map(async ([name, load]) => {
+    try {
+      const { records, total } = await load();
+      const current = records.filter(record => record.candle === candleStart());
+      sources[name] = { records: current, total, scanned: current.length, status: current.length === total ? 'OK' : current.length ? 'PARTIAL' : 'UNAVAILABLE' };
+    } catch (error) {
+      console.warn(`${name} market data unavailable`, error);
+      sources[name] = { records: [], total: 0, scanned: 0, status: 'UNAVAILABLE' };
+    }
     renderMarkets();
-    await refreshCandles();
-  } catch (error) {
-    setConnectionStatus('RETRYING');
-    $('#market-status').textContent = `Market data unavailable: ${error.message}`;
-    $('#market-loading').textContent = 'Could not load Hyperliquid market data. Retrying…';
-  } finally {
-    snapshotBusy = false;
-  }
-}
-function updateLivePrices(mids) {
-  markets.forEach((market) => {
-    const mark = safeNumber(mids[market.coin]);
-    if (mark > 0) market.mark = mark;
-  });
+  }));
+  refreshing = false;
+  $('#market-updated').textContent = `UPDATED ${new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }).format(new Date())} UTC`;
   renderMarkets();
 }
-function connectMarketStream() {
-  marketSocket = new WebSocket(HL_WS);
-  marketSocket.addEventListener('open', () => {
-    socketRetry = 0;
-    setConnectionStatus('LIVE');
-    marketSocket.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'allMids' } }));
-  });
-  marketSocket.addEventListener('message', (event) => {
-    let message;
-    try { message = JSON.parse(event.data); } catch { return; }
-    if (message.channel === 'allMids' && message.data?.mids) updateLivePrices(message.data.mids);
-  });
-  marketSocket.addEventListener('error', () => { setConnectionStatus('RECONNECTING'); });
-  marketSocket.addEventListener('close', () => {
-    setConnectionStatus('RECONNECTING');
-    const delay = Math.min(30000, 1000 * (2 ** socketRetry++));
-    setTimeout(connectMarketStream, delay);
-  });
-}
 $('#search').addEventListener('input', renderMarkets);
-document.addEventListener('keydown', (event) => {
+document.addEventListener('keydown', event => {
   if (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) { event.preventDefault(); $('#search').focus(); }
   if (event.key === 'Escape' && document.activeElement === $('#search')) { $('#search').value = ''; renderMarkets(); $('#search').blur(); }
 });
@@ -146,7 +152,7 @@ function updateClock() {
   $('#clock').textContent = `${new Intl.DateTimeFormat('en', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date())} UTC`;
 }
 updateClock();
-setInterval(updateClock, 1000);
 refreshMarkets();
-connectMarketStream();
-setInterval(refreshMarkets, CANDLE_REFRESH_MS);
+setInterval(updateClock, 1000);
+setInterval(renderMarkets, 15000);
+setInterval(refreshMarkets, REFRESH_MS);
