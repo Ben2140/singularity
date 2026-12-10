@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08110f">
+  <meta name="description" content="Hyperliquid perpetual positions for a watched account, with a live spot-whale fallback and numeric key levels.">
+  <title>Wickbreaker — Perp Watch</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=perp-watch-5">
+  <script src="game.js?v=perp-watch-5" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="./"><span class="brand-mark">✳</span> WICKBREAKER</a>
+      <div class="connection"><i id="status-dot"></i><span id="connection">CONNECTING</span><span class="slash">/</span> HYPERLIQUID</div>
+    </header>
+
+    <section class="intro" id="top">
+      <div><p class="eyebrow">A CALMER WAY TO WATCH THE TAPE</p><h1>Perp <span>Watch</span></h1></div>
+      <p>Perpetual positions first. Real spot activity when the tape is quiet.<br><b>No pretend liquidation feed. Every price is numeric.</b><br><a class="game-link" href="./">← MARKET DASHBOARD</a> &nbsp; <a class="game-link" href="arcade/">PLAY BULL / BEAR ARCADE →</a></p>
+    </section>
+
+    <section class="market-bar" aria-label="Selected perpetual market">
+      <div class="asset-picker" role="group" aria-label="Select perpetual market">
+        <button class="asset active" data-asset="BTC" aria-pressed="true">BTC PERP</button>
+        <button class="asset" data-asset="ETH" aria-pressed="false">ETH PERP</button>
+        <button class="asset" data-asset="SOL" aria-pressed="false">SOL PERP</button>
+      </div>
+      <div class="mark"><span>PERP MARK</span><b id="market-price">—</b></div>
+      <div class="mark oi-mark"><span>OPEN INTEREST</span><b id="open-interest">—</b></div>
+      <div class="bar-status" id="market-status">Loading market data…</div>
+    </section>
+
+    <section class="watch-card" aria-labelledby="position-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">READ-ONLY PUBLIC ACCOUNT DATA</p><h2 id="position-title">Long / short position</h2></div>
+        <span class="updated" id="position-updated">No account selected</span>
+      </div>
+      <form class="watch-form" id="watch-form">
+        <label for="address-input">Hyperliquid account address</label>
+        <div class="input-row"><input id="address-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x… public address"><button type="submit">WATCH PERP</button></div>
+        <small>Positions are account-specific. This checks perpetuals only—no Spot balances, wallet connection, signing, or orders.</small>
+      </form>
+      <div class="position-grid">
+        <article class="position-tile long"><span class="tile-label"><i></i> LONG <b id="long-coin">BTC</b> PERP</span><strong id="long-size">—</strong><small id="long-entry">Entry price —</small></article>
+        <article class="position-tile short"><span class="tile-label"><i></i> SHORT <b id="short-coin">BTC</b> PERP</span><strong id="short-size">—</strong><small id="short-entry">Entry price —</small></article>
+        <article class="position-tile status-tile"><span class="tile-label">POSITION STATUS</span><strong id="position-state">ADDRESS REQUIRED</strong><small id="position-detail">Enter an address to load its public perp state.</small></article>
+      </div>
+      <p class="notice" id="position-note">Hyperliquid does not publish an all-account long/short or liquidation stream. We show the position for the public address you enter; no global totals are fabricated.</p>
+    </section>
+
+    <section class="fallback-card" aria-labelledby="fallback-title">
+      <div class="section-heading fallback-heading">
+        <div><p class="eyebrow">REAL EXECUTIONS · NOT LIQUIDATIONS</p><h2 id="fallback-title">Spot whale fallback</h2></div>
+        <span class="mode-pill" id="spot-mode">WAITING</span>
+      </div>
+      <div class="fallback-summary">
+        <div class="threshold"><span>MINIMUM TRADE SIZE</span><strong id="spot-threshold">$10M+</strong></div>
+        <div class="spot-pair"><span>SPOT MARKET</span><strong id="spot-market-label">Discovering pair…</strong></div>
+        <div class="spot-connection"><i id="spot-dot"></i><span id="spot-status">CONNECTING</span></div>
+      </div>
+      <p class="fallback-copy" id="fallback-copy">When no perp position change is coming through, the minimum qualifying public Spot trade steps down over time: $10M+, then $1M+, then $100K+.</p>
+      <div class="spot-feed" id="spot-feed" aria-live="polite"><div class="empty-feed"><span class="pulse"></span><span>Connecting to public Spot trade stream…</span></div></div>
+      <p class="notice">Spot prints are real executions, shown only as an activity fallback. A Spot trade is not a long/short position or liquidation. Hyperliquid’s public API does not expose a global liquidation tape.</p>
+    </section>
+
+    <section class="levels-card" aria-labelledby="levels-title">
+      <div class="section-heading"><div><p class="eyebrow">HYPERLIQUID PERPETUAL CANDLES · UTC</p><h2 id="levels-title">Key levels</h2></div><span class="updated" id="levels-updated">Loading candles…</span></div>
+      <div class="level-grid">
+        <article><span>DAILY HIGH</span><strong id="daily-high">—</strong></article>
+        <article><span>DAILY OPEN</span><strong id="daily-open">—</strong></article>
+        <article><span>DAILY LOW</span><strong id="daily-low">—</strong></article>
+        <article class="weekend"><span>WEEKEND HIGH</span><strong id="weekend-high">—</strong></article>
+        <article class="weekend"><span>WEEKEND OPEN</span><strong id="weekend-open">—</strong></article>
+        <article class="weekend"><span>WEEKEND LOW</span><strong id="weekend-low">—</strong></article>
+      </div>
+      <p class="notice" id="levels-note">Levels display numeric prices in USD when candle data loads.</p>
+    </section>
+
+    <footer><span>WICKBREAKER <i>✳</i> MARKET DATA VIEW</span><span>Read-only · No financial advice</span></footer>
+  </main>
+</body>
+</html>

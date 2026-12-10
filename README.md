@@ -1,4 +1,10 @@
-# Wickbreaker — Perp Watch
+# Wickbreaker
+
+The main dashboard brings together Hyperliquid perpetual markets, crypto headlines from Google News RSS, and recent Reddit discussions. Markets rank up to 50 high-volume perpetuals by trade count in the latest 15-minute candle; prices can update from live mids. News and social feeds use the public rss2json service and report when unavailable. Social posts are discussions, not verified positions.
+
+Open Perp Watch from the dashboard for the existing account and levels view, or open the Bull / Bear arcade to play.
+
+## Perp Watch
 
 A clean read-only Hyperliquid market view. The main panel shows the long or short perpetual position for one public account address, selected perp market, entry price, and market open interest. Spot balances are not queried.
 
@@ -10,7 +16,7 @@ To keep the activity panel useful when there are no recent watched-account posit
 
 Daily high/open/low and the most recent UTC weekend high/open/low are loaded from Hyperliquid perpetual daily candles. Each level card displays its full name and numeric USD price.
 
-Open `index.html` or deploy with GitHub Pages. No build step, wallet connection, signature, or order is required.
+Open `index.html` for the dashboard or `perp-watch.html` for Perp Watch, or deploy with GitHub Pages. No build step, wallet connection, signature, or order is required.
 
 ## Bull / Bear arcade
 

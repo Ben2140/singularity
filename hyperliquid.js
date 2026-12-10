@@ -10,6 +10,10 @@ let socketRetry = 0;
 let snapshotBusy = false;
 let candlesBusy = false;
 
+function setConnectionStatus(status) {
+  $('#connection-state').textContent = status;
+  $('#market-live-dot').classList.toggle('live', status === 'LIVE');
+}
 function safeNumber(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -36,7 +40,7 @@ function renderMarkets() {
   const ranked = [...markets].filter((market) => Number.isFinite(market.trades15m)).sort((a, b) => b.trades15m - a.trades15m);
   const visible = ranked.filter((market) => market.coin.toLowerCase().includes(query)).slice(0, TOP_LIMIT);
   $('#ticker-rows').innerHTML = visible.map((market, index) => `<tr><td class="rank">${String(index + 1).padStart(2, '0')}</td><td><b class="symb">${escapeHTML(market.coin)}</b><small class="company">PERP</small></td><td class="right mono price-cell">${price(market.mark)}</td><td class="right mono ticks-cell">${market.trades15m.toLocaleString('en-US')}</td></tr>`).join('');
-  $('#empty').hidden = visible.length > 0;
+  $('#empty').hidden = visible.length > 0 || ranked.length === 0;
   $('#market-loading').hidden = ranked.length > 0;
   $('#market-count').textContent = `${ranked.length} PAIRS SCANNED`;
 }
@@ -95,12 +99,12 @@ async function refreshMarkets() {
         trades15m: old?.trades15m ?? Number.NaN
       };
     }).filter((market) => market.mark > 0);
-    $('#connection-state').textContent = 'LIVE';
+    setConnectionStatus('LIVE');
     $('#market-status').textContent = 'Loading 15-minute trade counts…';
     renderMarkets();
     await refreshCandles();
   } catch (error) {
-    $('#connection-state').textContent = 'RETRYING';
+    setConnectionStatus('RETRYING');
     $('#market-status').textContent = `Market data unavailable: ${error.message}`;
     $('#market-loading').textContent = 'Could not load Hyperliquid market data. Retrying…';
   } finally {
@@ -118,7 +122,7 @@ function connectMarketStream() {
   marketSocket = new WebSocket(HL_WS);
   marketSocket.addEventListener('open', () => {
     socketRetry = 0;
-    $('#connection-state').textContent = 'LIVE';
+    setConnectionStatus('LIVE');
     marketSocket.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'allMids' } }));
   });
   marketSocket.addEventListener('message', (event) => {
@@ -126,9 +130,9 @@ function connectMarketStream() {
     try { message = JSON.parse(event.data); } catch { return; }
     if (message.channel === 'allMids' && message.data?.mids) updateLivePrices(message.data.mids);
   });
-  marketSocket.addEventListener('error', () => { $('#connection-state').textContent = 'RECONNECTING'; });
+  marketSocket.addEventListener('error', () => { setConnectionStatus('RECONNECTING'); });
   marketSocket.addEventListener('close', () => {
-    $('#connection-state').textContent = 'RECONNECTING';
+    setConnectionStatus('RECONNECTING');
     const delay = Math.min(30000, 1000 * (2 ** socketRetry++));
     setTimeout(connectMarketStream, delay);
   });
