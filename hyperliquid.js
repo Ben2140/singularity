@@ -65,13 +65,27 @@ async function scanCandidates(candidates, load) {
   return records;
 }
 async function loadHyperliquid(end) {
-  const response = await hlInfo({ type: 'metaAndAssetCtxs' });
-  if (!Array.isArray(response?.[0]?.universe) || !Array.isArray(response[1])) throw new Error('Unexpected market response');
-  const candidates = response[0].universe.map((asset, index) => {
-    const context = response[1][index] || {};
-    return { symbol: asset.name, coin: asset.name, price: Number(context.markPx), volume: Number(context.dayNtlVlm) };
-  }).filter(item => typeof item.symbol === 'string' && Number.isFinite(item.price) && item.price > 0 && Number.isFinite(item.volume) && item.volume >= 0)
-    .sort((a, b) => b.volume - a.volume).slice(0, SCAN_LIMIT);
+  let dexNames = [];
+  let discoveryPartial = false;
+  try {
+    const dexes = await hlInfo({ type: 'perpDexs' });
+    if (!Array.isArray(dexes)) throw new Error('Unexpected DEX response');
+    dexNames = [...new Set(dexes.filter(dex => dex && typeof dex.name === 'string' && dex.name).map(dex => dex.name))];
+  } catch (error) {
+    console.warn('Hyperliquid builder DEX discovery unavailable', error);
+    discoveryPartial = true;
+  }
+  const dexes = ['', ...dexNames].map(name => ({ symbol: name || 'default', name }));
+  const markets = await scanCandidates(dexes, async dex => {
+    const response = await hlInfo(dex.name ? { type: 'metaAndAssetCtxs', dex: dex.name } : { type: 'metaAndAssetCtxs' });
+    if (!Array.isArray(response?.[0]?.universe) || !Array.isArray(response[1])) throw new Error('Unexpected market response');
+    return response[0].universe.map((asset, index) => {
+      const context = response[1][index] || {};
+      return { symbol: asset.name, coin: asset.name, price: Number(context.markPx), volume: Number(context.dayNtlVlm) };
+    }).filter(item => typeof item.symbol === 'string' && Number.isFinite(item.price) && item.price > 0 && Number.isFinite(item.volume) && item.volume >= 0);
+  });
+  discoveryPartial ||= markets.length !== dexes.length;
+  const candidates = markets.flat().sort((a, b) => b.volume - a.volume).slice(0, SCAN_LIMIT);
   if (!candidates.length) throw new Error('No eligible perpetual markets');
   const records = await scanCandidates(candidates, async market => {
     const candles = await hlInfo({ type: 'candleSnapshot', req: { coin: market.coin, interval: '1m', startTime: end - WINDOW_MINUTES * MINUTE_MS, endTime: end - 1 } });
@@ -79,7 +93,7 @@ async function loadHyperliquid(end) {
     const count = sumCandles(candles, end, item => item.t, item => item.n);
     return count === null ? null : { ...market, count, end };
   });
-  return { records, total: candidates.length };
+  return { records, total: candidates.length, discoveryPartial };
 }
 async function loadBinance(end) {
   const [info, tickers] = await Promise.all([
@@ -119,10 +133,9 @@ function renderMarkets() {
   const visible = all.slice(0, DISPLAY_LIMIT).filter(item => item.coin.toLowerCase().includes(query));
   $('#ticker-rows').innerHTML = visible.map(item => {
     const preferred = item.Hyperliquid || item.Binance;
-    const breakdown = [item.Hyperliquid && `HL ${item.Hyperliquid.count.toLocaleString('en-US')}`,
-      item.Binance && `BIN ${item.Binance.count.toLocaleString('en-US')}`].filter(Boolean).join(' + ');
     const icon = /^[a-z0-9]+$/i.test(item.coin) ? `<img src="https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@master/32/color/${item.coin.toLowerCase()}.png" alt="" loading="lazy">` : '';
-    return `<tr><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(item.coin.slice(0, 1).toUpperCase())}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell">${price(preferred.price)}<small class="exchange-detail">${item.Hyperliquid ? 'HL MARK' : 'BIN LAST'}</small></td><td class="right mono ticks-cell">${item.count.toLocaleString('en-US')}<small class="exchange-detail">${breakdown}</small></td></tr>`;
+    const initial = item.coin.split(':').at(-1).slice(0, 1).toUpperCase();
+    return `<tr><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell">${price(preferred.price)}</td><td class="right mono ticks-cell">${item.count.toLocaleString('en-US')}</td></tr>`;
   }).join('');
   $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove()));
   $('#empty').hidden = visible.length > 0 || all.length === 0;
@@ -143,8 +156,8 @@ async function refreshMarkets() {
   await Promise.all(Object.entries({ Hyperliquid: loadHyperliquid, Binance: loadBinance }).map(async ([name, load]) => {
     let state;
     try {
-      const { records, total } = await load(end);
-      state = { records, total, scanned: records.length, status: records.length === total ? 'OK' : records.length ? 'PARTIAL' : 'UNAVAILABLE' };
+      const { records, total, discoveryPartial } = await load(end);
+      state = { records, total, scanned: records.length, status: records.length ? records.length === total && !discoveryPartial ? 'OK' : 'PARTIAL' : 'UNAVAILABLE' };
     } catch (error) {
       console.warn(`${name} market data unavailable`, error);
       state = { records: [], total: 0, scanned: 0, status: 'UNAVAILABLE' };

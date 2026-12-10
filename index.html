@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=2">
-  <script src="hyperliquid.js?v=3" defer></script>
+  <link rel="stylesheet" href="dashboard.css?v=3">
+  <script src="hyperliquid.js?v=5" defer></script>
   <script src="feeds.js?v=1" defer></script>
 </head>
 <body>
@@ -38,7 +38,7 @@
             <div><p class="panel-kicker"><span>01</span> THE TAPE</p><h2 id="market-title">Markets <span>↗</span></h2></div>
             <div class="badge"><span class="market-dot" id="market-live-dot"></span> <span id="connection-state">CONNECTING</span></div>
           </header>
-          <p class="panel-description">Top 10 assets by combined Hyperliquid and Binance trades.</p>
+          <p class="panel-description">Top 10 crypto and stock-linked perpetual markets by trades.</p>
           <div class="search-wrap"><label class="sr-only" for="search">Search markets</label><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search a market"><kbd>/</kbd></div>
           <div class="market-meta"><span id="market-count">WAITING FOR MARKETS</span><span id="market-updated">—</span></div>
           <div class="table-wrap">
@@ -47,7 +47,7 @@
             <p class="live-empty" id="empty" hidden>No matching markets.</p>
           </div>
           <p class="panel-footnote" id="market-status" role="status">Connecting to Hyperliquid…</p>
-          <p class="panel-footnote">Trades in the last 15 completed UTC minutes, refreshed about once a minute. Up to 50 markets by 24-hour volume are sampled per exchange, so rankings are limited to that sample. Prices are Hyperliquid mark or Binance last; USDC and USDT markets are combined by exact asset symbol.</p>
+          <p class="panel-footnote">Trades in the last 15 completed UTC minutes, refreshed about once a minute. Up to 50 markets by 24-hour volume are sampled per exchange, including Hyperliquid builder markets. Stock-linked markets are perpetual contracts, not shares. Builder markets keep their DEX prefix and are not combined with other markets. Prices are Hyperliquid mark or Binance last; other USDC and USDT markets are combined by exact asset symbol.</p>
           <a class="panel-action" href="perp-watch.html">Explore Perp Watch <span aria-hidden="true">↗</span></a>
         </section>
 
