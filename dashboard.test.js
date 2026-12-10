@@ -12,7 +12,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=8"/);
+  assert.match(html, /src="feeds\.js\?v=9"/);
   assert.match(html, /src="liquidations\.js\?v=5"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
@@ -225,6 +225,59 @@ test('news restores saved stories immediately and retains newer cached stories t
   await new Promise(setImmediate);
   assert.equal(partial.elements.get('#breaking-list').children.length, 2, 'newer cached news survives partial source responses');
   assert.match(partial.elements.get('#breaking-list').children[0].timeEl.textContent, /cached/);
+});
+
+test('market news shows referral fallback until headlines are available', async () => {
+  const html = fs.readFileSync(require.resolve('./index.html'), 'utf8');
+  const fallback = html.match(/<div class="news-fallback">([\s\S]*?)<\/div>/)[1];
+  for (const [label, url] of [
+    ['Breakout Prop', 'https://portal.breakoutprop.com/buy-evaluation?ref=C371580'],
+    ['Propr', 'https://app.propr.xyz/r/CR2140'],
+    ['Kraken Pro', 'https://proinvite.kraken.com/9f1e/f3vjjywb'],
+    ['Hyperdash', 'https://hyperdash.com/join/benanh'],
+    ['BasedApp', 'https://app.based.one/r/CR2140'],
+    ['HyperLiquid', 'https://app.hyperliquid.xyz/join/CR2140']
+  ]) {
+    assert.ok(fallback.includes(`href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`));
+  }
+  const elements = new Map(), placeholder = { className: 'news-fallback' };
+  function node() {
+    return {
+      className: '', textContent: '', children: [],
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      querySelector(selector) { return selector === '.headline' ? this.children.find(child => child.className?.includes('headline')) : null; },
+      set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
+    };
+  }
+  const element = key => elements.get(key) || elements.set(key, node()).get(key);
+  element('#news-list').children = [placeholder];
+  let mode = 'offline';
+  const context = vm.createContext({
+    document: { querySelector: element, createElement: node },
+    fetch: async () => mode === 'offline' ? { ok: false, status: 429 } : {
+      ok: true, json: async () => ({ status: 'ok', items: mode === 'match'
+        ? [{ title: 'Bitcoin rises', pubDate: new Date().toISOString(), link: 'https://news.google.com/story' }] : [] })
+    },
+    AbortSignal, URL, Intl, console, setInterval() {}
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
+  context.onTopAssets(['BTC']);
+  await new Promise(setImmediate);
+  assert.equal(element('#news-list').children[0], placeholder, 'failure retains the fallback');
+  assert.equal(element('#news-updated').textContent, 'Retrying…');
+  mode = 'empty';
+  await vm.runInContext('loadNews()', context);
+  assert.equal(element('#news-list').children[0], placeholder, 'empty results retain the fallback');
+  assert.equal(element('#news-updated').textContent, 'No matching headlines');
+  mode = 'match';
+  await vm.runInContext('loadNews()', context);
+  assert.match(element('#news-list').children[0].className, /headline/);
+  assert.equal(element('#news-count').textContent, '01');
+  mode = 'empty';
+  await vm.runInContext('loadNews()', context);
+  assert.match(element('#news-list').children[0].className, /headline/, 'existing headlines remain visible');
 });
 
 test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', async () => {
