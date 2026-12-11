@@ -1,7 +1,7 @@
 const RSS_BRIDGE = 'https://api.rss2json.com/v1/api.json?rss_url=';
 const NEWS_LIMIT = 4;
 const BREAKING_LIMIT = 3;
-const X_ACCOUNTS = ['tradfi', 'DeItaone', 'FirstSquawk', 'financialjuice', 'unusual_whales'];
+const X_ACCOUNTS = ['tradfi', 'watcherguru', 'FirstSquawk', 'kobeissiletter', 'DeItaone', 'financialjuice', 'unusual_whales'];
 const BREAKING_FEEDS = [
   ...X_ACCOUNTS.map((account) => ({ name: `X · @${account}`, x: account, hosts: ['x.com', 'twitter.com'] })),
   { name: 'TradFi (Telegram)', telegram: 'trad_fin', hosts: ['t.me'] },
@@ -167,19 +167,10 @@ function cachedNewsItem(item) {
     author: typeof item.author === 'string' ? item.author.slice(0, 500) : ''
   };
 }
-function fitMarketNews() {
-  const list = $feeds('#news-list');
-  const items = list.querySelectorAll('.headline');
-  if (items.length === NEWS_LIMIT) {
-    const last = items[NEWS_LIMIT - 1];
-    last.hidden = false;
-    if (list.clientHeight && list.scrollHeight > list.clientHeight) last.hidden = true;
-  }
-  $feeds('#news-count').textContent = String([...items].filter((item) => !item.hidden).length).padStart(2, '0');
-}
 function renderMarketNews(entries) {
-  $feeds('#news-list').replaceChildren(...entries.map((entry) => makeNewsItem(entry.item)));
-  fitMarketNews();
+  const items = entries.map((entry) => makeNewsItem(entry.item));
+  $feeds('#news-list').replaceChildren(...items);
+  $feeds('#news-count').textContent = String(items.length).padStart(2, '0');
 }
 function restoreMarketNews() {
   const cached = feedCache.read('wickbreaker-market-news-v1');
@@ -281,7 +272,6 @@ async function loadBreaking() {
 }
 restoreMarketNews();
 restoreBreaking();
-if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitMarketNews).observe($feeds('#news-list'));
 loadBreaking();
 setInterval(loadNews, 120000);
 setInterval(loadBreaking, 30000);

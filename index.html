@@ -10,10 +10,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="dashboard.css?v=14">
+  <link rel="stylesheet" href="dashboard-intro.css?v=1">
   <script src="promotions.js?v=1" defer></script>
   <script src="feed-cache.js?v=1" defer></script>
   <script src="hyperliquid.js?v=9" defer></script>
-  <script src="feeds.js?v=12" defer></script>
+  <script src="feeds.js?v=13" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
   <script src="liquidations.js?v=7" defer></script>
 </head>
@@ -30,14 +31,16 @@
       <section class="intro">
         <div>
           <p class="eyebrow"><span class="status-dot"></span> YOUR MARKET BRIEFING</p>
-          <h1>See the whole <span>picture.</span></h1>
-          <div class="intro-promotions">
-            <a class="intro-promo" href="https://app.hyperliquid.xyz/join/CR2140" target="_blank" rel="noopener noreferrer">Top DEX · HyperLiquid ↗</a>
-            <a class="intro-promo" href="https://app.based.one/r/CR2140" target="_blank" rel="noopener noreferrer" hidden>Smart Money · BasedApp ↗</a>
-            <a class="intro-promo" href="https://portal.breakoutprop.com/buy-evaluation?ref=C371580" target="_blank" rel="noopener noreferrer" hidden>Top Prop · BreakoutProp ↗</a>
-            <a class="intro-promo" href="https://app.propr.xyz/r/CR2140" target="_blank" rel="noopener noreferrer" hidden>Smart · Propr ↗</a>
-            <a class="intro-promo" href="https://proinvite.kraken.com/9f1e/f3vjjywb" target="_blank" rel="noopener noreferrer" hidden>Top CEX/Prop · Kraken ↗</a>
-            <a class="intro-promo" href="https://hyperdash.com/join/benanh" target="_blank" rel="noopener noreferrer" hidden>Smart Trade · HyperDash ↗</a>
+          <div class="intro-title">
+            <h1>See the whole <span>picture.</span></h1>
+            <div class="intro-promotions">
+              <a class="intro-promo" href="https://app.hyperliquid.xyz/join/CR2140" target="_blank" rel="noopener noreferrer">Top DEX · HyperLiquid ↗</a>
+              <a class="intro-promo" href="https://app.based.one/r/CR2140" target="_blank" rel="noopener noreferrer" hidden>Smart Money · BasedApp ↗</a>
+              <a class="intro-promo" href="https://portal.breakoutprop.com/buy-evaluation?ref=C371580" target="_blank" rel="noopener noreferrer" hidden>Top Prop · BreakoutProp ↗</a>
+              <a class="intro-promo" href="https://app.propr.xyz/r/CR2140" target="_blank" rel="noopener noreferrer" hidden>Smart · Propr ↗</a>
+              <a class="intro-promo" href="https://proinvite.kraken.com/9f1e/f3vjjywb" target="_blank" rel="noopener noreferrer" hidden>Top CEX/Prop · Kraken ↗</a>
+              <a class="intro-promo" href="https://hyperdash.com/join/benanh" target="_blank" rel="noopener noreferrer" hidden>Smart Trade · HyperDash ↗</a>
+            </div>
           </div>
           <p class="intro-copy">Markets, Headlines, and Liquidations. All in one place.</p>
         </div>
@@ -50,7 +53,7 @@
             <div><p class="panel-kicker"><span>01</span> THE TAPE</p><h2 id="market-title">Markets <span>↗</span></h2></div>
             <div class="badge"><span class="market-dot" id="market-live-dot"></span> <span id="connection-state">CONNECTING</span></div>
           </header>
-          <p class="panel-description">Top 10 crypto and stock-linked perpetual markets, ranked by trades in the last 15 minutes.</p>
+          <p class="panel-description">Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins.</p>
           <div class="search-wrap"><label class="sr-only" for="search">Search markets</label><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search a market"><kbd>/</kbd></div>
           <div class="market-meta"><span id="market-count">WAITING FOR MARKETS</span><span id="market-updated">—</span></div>
           <div class="table-wrap">

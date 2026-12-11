@@ -12,8 +12,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=12"/);
+  assert.match(html, /src="feeds\.js\?v=13"/);
   assert.match(html, /src="liquidations\.js\?v=7"/);
+  assert.match(html, /Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins\./);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -155,7 +156,9 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   await new Promise(setImmediate);
   await new Promise(setImmediate);
   assert.equal(element('#breaking-list').children.length, 3, 'only the latest three unique stories remain');
-  assert.match(element('#breaking-updated').textContent, /3\/11 sources/);
+  assert.match(element('#breaking-updated').textContent, /3\/13 sources/);
+  assert.equal(vm.runInContext('BREAKING_FEEDS.filter(feed => feed.x).map(feed => feed.x)', context).slice(0, 4).join(','),
+    'tradfi,watcherguru,FirstSquawk,kobeissiletter');
   const post = (text, time, href) => ({ querySelector: s => s === '.tgme_widget_message_text' ? { textContent: text }
     : { getAttribute: () => href, querySelector: () => ({ getAttribute: () => time }) } });
   const parsed = vm.runInContext('parseTelegramPosts', context)({ querySelectorAll: () => [
@@ -210,7 +213,7 @@ test('news places a safe source link inline with the headline', () => {
   assert.equal(noSource.children[1].children[1].textContent, 'Financial media');
 });
 
-test('news shows only the newest breaking tag and fits three or four latest market stories', async () => {
+test('news shows only the newest breaking tag and keeps four latest market stories visible', async () => {
   const elements = new Map(), now = Date.now();
   function node() {
     return {
@@ -226,7 +229,6 @@ test('news shows only the newest breaking tag and fits three or four latest mark
   const list = element('#news-list');
   list.clientHeight = 300;
   Object.defineProperty(list, 'scrollHeight', { get() { return this.children.filter((item) => !item.hidden).length * 100; } });
-  let resize;
   const stories = [2, 4, 0, 3, 1].map((age) => ({
     title: `Bitcoin story ${age}`, pubDate: new Date(now - age * 60000).toISOString()
   }));
@@ -235,7 +237,6 @@ test('news shows only the newest breaking tag and fits three or four latest mark
     fetch: async (url) => url.includes('rss2json')
       ? { ok: true, json: async () => ({ status: 'ok', items: stories }) }
       : { ok: false, status: 500 },
-    ResizeObserver: class { constructor(callback) { resize = callback; } observe() {} },
     AbortSignal, URL, Intl, console, setInterval() {}
   });
   vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
@@ -246,11 +247,7 @@ test('news shows only the newest breaking tag and fits three or four latest mark
   assert.equal(list.children.length, 4);
   assert.deepEqual(list.children.map((item) => item.children[1].textContent), ['Bitcoin story 0', 'Bitcoin story 1', 'Bitcoin story 2', 'Bitcoin story 3']);
   assert.ok(list.children.every((item) => item.tagEl.textContent === ''), 'market ticker tags are absent');
-  assert.equal(list.children[3].hidden, true);
-  assert.equal(element('#news-count').textContent, '03');
-  list.clientHeight = 400;
-  resize();
-  assert.equal(list.children[3].hidden, false);
+  assert.ok(list.children.every((item) => !item.hidden), 'all four stories remain visible even when the list needs scrolling');
   assert.equal(element('#news-count').textContent, '04');
   const breaking = element('#breaking-list').children;
   assert.equal(breaking.length, 3);
@@ -310,8 +307,10 @@ test('news restores saved stories immediately and retains newer cached stories t
   assert.doesNotMatch(partial.elements.get('#breaking-list').children[0].timeEl.textContent, /cached/i);
 });
 
-test('one random referral promotion is shown after the dashboard heading', () => {
+test('one random referral promotion shares the dashboard headline styling', () => {
   const html = fs.readFileSync(require.resolve('./index.html'), 'utf8');
+  const title = html.match(/<div class="intro-title">([\s\S]*?)<\/div>/)[1];
+  assert.match(title, /<h1>See the whole <span>picture\.<\/span><\/h1>[\s\S]*<div class="intro-promotions">/);
   const section = html.match(/<div class="intro-promotions">([\s\S]*?)<\/div>/)[1];
   const links = [...section.matchAll(/<a class="intro-promo" href="([^"]+)" target="_blank" rel="noopener noreferrer"( hidden)?>([^<]+)<\/a>/g)];
   assert.deepEqual(links.map((link) => link[3]), [
