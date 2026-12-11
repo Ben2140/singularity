@@ -12,8 +12,8 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=13"/);
-  assert.match(html, /src="liquidations\.js\?v=7"/);
+  assert.match(html, /src="feeds\.js\?v=14"/);
+  assert.match(html, /src="liquidations\.js\?v=8"/);
   assert.match(html, /Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins\./);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
@@ -299,6 +299,7 @@ test('news restores saved stories immediately and retains newer cached stories t
   await new Promise(setImmediate);
   await new Promise(setImmediate);
   assert.equal(second.elements.get('#news-list').children.length, 1, 'rate limit does not clear cached headlines');
+  assert.equal(second.elements.get('#news-updated').textContent, '', 'cached headlines do not display a retry label');
   assert.equal(second.elements.get('#breaking-list').children.length, 1);
   const partial = launch('partial');
   await new Promise(setImmediate);
@@ -381,6 +382,8 @@ test('market news shows referral fallback until headlines are available', async 
 });
 
 test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', async () => {
+  const html = fs.readFileSync(require.resolve('./index.html'), 'utf8');
+  assert.doesNotMatch(html, /id="liquidation-count"|SHOWN/);
   function node() {
     return {
       textContent: '', children: [], dataset: {}, attributes: {}, classList: { toggle() {} },
@@ -428,19 +431,31 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   const list = elements.get('#liquidation-list');
   assert.equal(list.children.length, 2, 'sub-$10k and duplicate events are dropped');
   const line = (row) => row.children[0].children;
-  assert.equal(line(list.children[0])[0], '🔴 #TSLA Liquidated Long: $15K at $300.00');
-  assert.equal(line(list.children[0])[1], ' on ');
-  assert.equal(line(list.children[0])[2].textContent, 'BitGet');
-  assert.match(line(list.children[0])[2].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
-  assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at $2,500.00');
-  assert.equal(elements.get('#liquidation-count').textContent, '02');
+  assert.equal(line(list.children[0])[0], '🔴 #TSLA Liquidated Long: $15K at ');
+  assert.equal(line(list.children[0])[1].textContent, '$300.00');
+  assert.equal(line(list.children[0])[1].className, 'liq-price');
+  assert.match(list.children[0].className, /long/);
+  assert.equal(line(list.children[0])[2], ' on ');
+  assert.equal(line(list.children[0])[3].textContent, 'BitGet');
+  assert.match(line(list.children[0])[3].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
+  assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at ');
+  assert.equal(line(list.children[1])[1].textContent, '$2,500.00');
+  assert.match(list.children[1].className, /short/);
   assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · 2 seen · Bitget LIVE · 2 seen/);
   buttons[1].handler();
   assert.equal(list.children.length, 1, 'exchange filter applies');
   assert.equal(line(list.children[0]).length, 1);
-  assert.equal(line(list.children[0])[0].textContent, '🟢 #ETH Liquidated Short: $25K at $2,500.00');
+  assert.equal(line(list.children[0])[0].children[0], '🟢 #ETH Liquidated Short: $25K at ');
+  assert.equal(line(list.children[0])[0].children[1].textContent, '$2,500.00');
+  assert.equal(line(list.children[0])[0].children[1].className, 'liq-price');
   assert.match(line(list.children[0])[0].href, /^https:\/\/www\.bybit\.com\//);
   assert.equal(buttons[1].attributes['aria-pressed'], 'true');
+  const imminent = context.liqRow({ exchange: 'Bybit', symbol: 'ETHUSDT', coin: 'ETH', side: 'SHORT', price: 2500,
+    notional: 25000, time: now, imminent: true, distance: 0.1, liquidationPrice: 2499 }, false);
+  assert.match(imminent.className, /short/);
+  assert.equal(imminent.children[0].children[0].children[1].textContent, '$2,499.00');
+  assert.equal(imminent.children[0].children[0].children[1].className, 'liq-price');
+  assert.equal(imminent.children[0].children[0].children[2], ')');
 });
 
 test('liquidation cache restores dated events, omits imminent alerts, and deduplicates replayed events', () => {
@@ -464,12 +479,13 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   const restored = launch(), list = restored.elements.get('#liquidation-list');
   assert.equal(list.children.length, 1, 'imminent estimates are not persisted');
   assert.doesNotMatch(list.children[0].children[1].textContent, /cached/i);
-  assert.equal(list.children[0].children[0].children[1], ' on ');
+  assert.equal(list.children[0].children[0].children[2], ' on ');
   restored.context.addLiquidation(event);
   assert.equal(list.children.length, 1, 'replayed event is not duplicated');
   restored.buttons[1].handler();
   const link = list.children[0].children[0].children[0];
-  assert.equal(link.textContent, '🔴 #HYPE Liquidated Long: $16.24K at $60.53');
+  assert.equal(link.children[0], '🔴 #HYPE Liquidated Long: $16.24K at ');
+  assert.equal(link.children[1].textContent, '$60.53');
   assert.equal(link.href, 'https://app.hyperliquid.xyz/join/CR2140');
   for (let i = 0; i < 12; i++) first.context.addLiquidation({ ...event, symbol: `COIN${i}`, coin: `COIN${i}`, time: now - 100 + i });
   const latest = first.elements.get('#liquidation-list');
@@ -585,6 +601,7 @@ test('hyperliquid liquidations split into small fills are summed and reported on
   hl.handlers.message({ data: JSON.stringify({ channel: 'trades', data: trades }) });
   for (let i = 0; i < 5; i++) { timers.forEach((callback) => callback()); await new Promise(setImmediate); }
   assert.equal(rows.length, 1, 'one aggregated liquidation row');
-  assert.equal(rows[0].children[0].children[0], '🔴 #META Liquidated Long: $51.2K at $640.00');
-  assert.equal(rows[0].children[0].children[1], ' on ');
+  assert.equal(rows[0].children[0].children[0], '🔴 #META Liquidated Long: $51.2K at ');
+  assert.equal(rows[0].children[0].children[1].textContent, '$640.00');
+  assert.equal(rows[0].children[0].children[2], ' on ');
 });

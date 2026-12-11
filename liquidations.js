@@ -67,7 +67,6 @@ function liqRender(newKey) {
     list.replaceChildren(...visible.map((row) => liqRow(row, liqKey(row) === newKey)));
   }
   renderedLiqKeys = keys;
-  liqDom('#liquidation-count').textContent = String(visible.length).padStart(2, '0');
   const live = Object.values(liqState.status).filter((value) => value.startsWith('LIVE')).length;
   liqDom('#flow-state').textContent = live ? `${live}/3 LIVE` : Object.values(liqState.status).every((value) => value === 'WAITING' || value === 'CONNECTING') ? 'CONNECTING' : 'UNAVAILABLE';
   liqDom('#liquidation-status').textContent = `${Object.entries(liqState.status).map(([name, value]) => `${name} ${value}${liqState.counts[name] ? ` · ${liqState.counts[name]} seen` : ''}`).join(' · ')}.${liqState.note ? ` ${liqState.note}` : ''}`;
@@ -100,14 +99,18 @@ function liqRow(row, isNew) {
   link.textContent = LIQ_EXCHANGES[row.exchange].label;
   const side = row.side === 'LONG' ? 'Long' : 'Short';
   const dot = row.side === 'LONG' ? '🔴' : '🟢';
-  const message = row.imminent
-    ? `⚠️ ${dot} #${row.coin} Imminent ${side} Liquidation: ${liqAmount(row.notional)} @ ${Number(row.distance.toFixed(2))}% away (liq: ${liqPrice(row.liquidationPrice, 4)})`
-    : `${dot} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at ${liqPrice(row.price)}`;
-  if (liqState.filter === 'all') line.append(message, row.imminent ? ' ' : ' on ', link);
-  else {
-    link.textContent = message;
-    line.append(link);
-  }
+  const prefix = row.imminent
+    ? `⚠️ ${dot} #${row.coin} Imminent ${side} Liquidation: ${liqAmount(row.notional)} @ ${Number(row.distance.toFixed(2))}% away (liq: `
+    : `${dot} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at `;
+  const price = document.createElement('span');
+  price.className = 'liq-price';
+  price.textContent = row.imminent ? liqPrice(row.liquidationPrice, 4) : liqPrice(row.price);
+  const content = liqState.filter === 'all' ? line : link;
+  if (liqState.filter !== 'all') link.textContent = '';
+  content.append(prefix, price);
+  if (row.imminent) content.append(')');
+  if (liqState.filter === 'all') line.append(row.imminent ? ' ' : ' on ', link);
+  else line.append(link);
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
   time.textContent = row.cached

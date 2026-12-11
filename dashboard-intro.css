@@ -1,7 +1,8 @@
-.intro-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 16px;font:700 clamp(38px,5vw,68px)/1 "Space Grotesk",sans-serif;letter-spacing:-.055em}
+.intro>div:first-child{min-width:0;flex:1}
+.intro-title{display:flex;align-items:baseline;gap:0 16px;white-space:nowrap;font:700 clamp(16px,3vw,48px)/1 "Space Grotesk",sans-serif;letter-spacing:-.055em}
 .intro-title h1{font:inherit;margin:0}
 .intro-title h1 span{color:var(--lime)}
-.intro-promotions{display:flex;flex-wrap:wrap;align-items:baseline;margin-top:0}
+.intro-promotions{margin-top:0}
 .intro-promo{font:inherit;color:var(--lime);text-decoration:none}
 .intro-promo:hover,.intro-promo:focus-visible{text-decoration:underline}
-@media(max-width:640px){.intro-title{font-size:42px}}
+@media(max-width:640px){.intro-title{flex-direction:column;align-items:flex-start;gap:6px;font-size:clamp(22px,6vw,30px)}}

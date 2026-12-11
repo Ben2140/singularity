@@ -9,14 +9,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=14">
-  <link rel="stylesheet" href="dashboard-intro.css?v=1">
+  <link rel="stylesheet" href="dashboard.css?v=15">
+  <link rel="stylesheet" href="dashboard-intro.css?v=2">
   <script src="promotions.js?v=1" defer></script>
   <script src="feed-cache.js?v=1" defer></script>
   <script src="hyperliquid.js?v=9" defer></script>
-  <script src="feeds.js?v=13" defer></script>
+  <script src="feeds.js?v=14" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
-  <script src="liquidations.js?v=7" defer></script>
+  <script src="liquidations.js?v=8" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -100,7 +100,7 @@
             <button type="button" class="liq-filter" data-exchange="Bybit" aria-pressed="false">BYBIT</button>
             <button type="button" class="liq-filter" data-exchange="Bitget" aria-pressed="false">BITGET</button>
           </div>
-          <div class="feed-heading"><span>LIVE · NEWEST FIRST</span><span><b id="liquidation-count">00</b> SHOWN</span></div>
+          <div class="feed-heading"><span>LIVE · NEWEST FIRST</span></div>
           <div class="feed-list" id="liquidation-list" aria-live="polite"><p class="live-empty">Connecting to liquidation feeds…</p></div>
           <p class="panel-footnote" id="liquidation-status" role="status" hidden>Connecting…</p>
         </section>

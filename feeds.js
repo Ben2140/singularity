@@ -210,7 +210,8 @@ async function loadNews() {
     }
   } catch (error) {
     if (request !== newsRequest) return;
-    $feeds('#news-updated').textContent = list.querySelector('.headline') ? 'Saved · retrying…' : 'Retrying…';
+    console.warn('Market news unavailable; retrying', error);
+    $feeds('#news-updated').textContent = list.querySelector('.headline') ? '' : 'Retrying…';
   }
 }
 let breakingNodes = new Map();
