@@ -1,7 +1,6 @@
 const RSS_BRIDGE = 'https://api.rss2json.com/v1/api.json?rss_url=';
-const NEWS_LIMIT = 18;
-const BREAKING_LIMIT = 6;
-const BREAKING_WINDOW_MS = 60 * 60 * 1000;
+const NEWS_LIMIT = 4;
+const BREAKING_LIMIT = 3;
 const X_ACCOUNTS = ['tradfi', 'DeItaone', 'FirstSquawk', 'financialjuice', 'unusual_whales'];
 const BREAKING_FEEDS = [
   ...X_ACCOUNTS.map((account) => ({ name: `X · @${account}`, x: account, hosts: ['x.com', 'twitter.com'] })),
@@ -127,7 +126,7 @@ function makeNewsItem(item, options = {}) {
   meta.className = 'headline-meta';
   const tag = document.createElement('b');
   tag.className = 'category';
-  tag.textContent = options.breaking ? (options.fresh ? 'BREAKING' : 'LATEST') : (options.symbols || []).join(' · ') || 'MEDIA';
+  tag.textContent = options.breaking && options.first ? 'BREAKING' : '';
   const time = document.createElement('time');
   time.textContent = relativeTime(item.pubDate);
   meta.append(tag, time);
@@ -168,16 +167,30 @@ function cachedNewsItem(item) {
     author: typeof item.author === 'string' ? item.author.slice(0, 500) : ''
   };
 }
+function fitMarketNews() {
+  const list = $feeds('#news-list');
+  const items = list.querySelectorAll('.headline');
+  if (items.length === NEWS_LIMIT) {
+    const last = items[NEWS_LIMIT - 1];
+    last.hidden = false;
+    if (list.clientHeight && list.scrollHeight > list.clientHeight) last.hidden = true;
+  }
+  $feeds('#news-count').textContent = String([...items].filter((item) => !item.hidden).length).padStart(2, '0');
+}
+function renderMarketNews(entries) {
+  $feeds('#news-list').replaceChildren(...entries.map((entry) => makeNewsItem(entry.item)));
+  fitMarketNews();
+}
 function restoreMarketNews() {
   const cached = feedCache.read('wickbreaker-market-news-v1');
   if (!Array.isArray(cached)) return;
-  const entries = cached.slice(0, NEWS_LIMIT).map((entry) => ({
+  const entries = cached.map((entry) => ({
     item: cachedNewsItem(entry?.item),
     symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 10) : []
-  })).filter((entry) => entry.item && entry.symbols.length);
+  })).filter((entry) => entry.item && entry.symbols.length)
+    .sort((a, b) => parseFeedDate(b.item.pubDate) - parseFeedDate(a.item.pubDate)).slice(0, NEWS_LIMIT);
   if (!entries.length) return;
-  $feeds('#news-list').replaceChildren(...entries.map((entry) => makeNewsItem(entry.item, { symbols: entry.symbols })));
-  $feeds('#news-count').textContent = String(entries.length).padStart(2, '0');
+  renderMarketNews(entries);
   $feeds('#news-updated').textContent = '';
 }
 function onTopAssets(symbols) {
@@ -194,12 +207,12 @@ async function loadNews() {
   try {
     const items = await fetchFeed(newsFeedUrl(symbols));
     if (request !== newsRequest) return;
-    const matched = items.map((item) => ({ item, symbols: matchSymbols(textOnly(item.title), symbols) }))
-      .filter((entry) => entry.symbols.length).slice(0, NEWS_LIMIT);
+    const matched = items.map((item) => ({ item, symbols: matchSymbols(textOnly(item.title), symbols), time: parseFeedDate(item.pubDate).getTime() }))
+      .filter((entry) => entry.symbols.length && Number.isFinite(entry.time) && entry.time <= Date.now() + 60000)
+      .sort((a, b) => b.time - a.time).slice(0, NEWS_LIMIT);
     if (matched.length) {
-      list.replaceChildren(...matched.map((entry) => makeNewsItem(entry.item, { symbols: entry.symbols })));
+      renderMarketNews(matched);
       feedCache.write('wickbreaker-market-news-v1', matched.map((entry) => ({ item: cachedNewsItem(entry.item), symbols: entry.symbols })));
-      $feeds('#news-count').textContent = String(matched.length).padStart(2, '0');
       $feeds('#news-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     } else if (!list.querySelector('.headline')) {
       $feeds('#news-updated').textContent = 'No matching headlines';
@@ -212,16 +225,16 @@ async function loadNews() {
 let breakingNodes = new Map();
 let breakingEntries = [];
 function renderBreaking(entries) {
-  const list = $feeds('#breaking-list'), now = Date.now();
+  const list = $feeds('#breaking-list');
   const known = breakingNodes, next = new Map(), hadItems = known.size > 0;
-  for (const entry of entries) {
-    const key = textOnly(entry.item.title).toLowerCase(), isFresh = now - entry.time <= BREAKING_WINDOW_MS;
+  for (const [index, entry] of entries.entries()) {
+    const key = textOnly(entry.item.title).toLowerCase();
     let node = known.get(key);
     if (node) {
-      node.tagEl.textContent = isFresh ? 'BREAKING' : 'LATEST';
+      node.tagEl.textContent = index === 0 ? 'BREAKING' : '';
       node.timeEl.textContent = relativeTime(entry.item.pubDate);
     } else {
-      node = makeNewsItem(entry.item, { breaking: true, fresh: isFresh, source: entry.feed.name, hosts: entry.feed.hosts });
+      node = makeNewsItem(entry.item, { breaking: true, first: index === 0, source: entry.feed.name, hosts: entry.feed.hosts });
       if (hadItems && !entry.cached) node.className += ' new-item';
     }
     next.set(key, node);
@@ -268,6 +281,7 @@ async function loadBreaking() {
 }
 restoreMarketNews();
 restoreBreaking();
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitMarketNews).observe($feeds('#news-list'));
 loadBreaking();
 setInterval(loadNews, 120000);
 setInterval(loadBreaking, 30000);
