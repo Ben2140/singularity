@@ -12,9 +12,10 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=10"/);
-  assert.match(html, /src="liquidations\.js\?v=5"/);
-  assert.match(html, /href="perp-watch\.html"/);
+  assert.match(html, /src="feeds\.js\?v=11"/);
+  assert.match(html, /src="liquidations\.js\?v=6"/);
+  assert.match(html, /href="https:\/\/t\.me\/CR214o"/);
+  assert.match(html, /href="https:\/\/x\.com\/CR214o"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
 
@@ -195,19 +196,21 @@ test('news places a safe source link inline with the headline', () => {
   vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
   const makeNewsItem = vm.runInContext('makeNewsItem', context);
   const article = makeNewsItem({ title: 'Crypto rules coming - CoinDesk', link: 'https://news.google.com/story' });
-  const title = article.children[1], source = title.children[1];
-  assert.equal(article.children.length, 2, 'no separate source or read-story row');
+  const title = article.children[0], source = title.children[1];
+  assert.equal(article.children.length, 1, 'no separate ticker, time, source or read-story row');
   assert.equal(title.textContent, 'Crypto rules coming');
   assert.equal(title.children[0], ' ');
   assert.equal(source.tagName, 'a');
   assert.equal(source.textContent, 'CoinDesk');
   assert.equal(source.href, 'https://news.google.com/story');
   assert.equal(source.rel, 'noopener noreferrer');
+  assert.equal(title.children[2], ' ');
+  assert.equal(title.children[3], article.timeEl, 'time follows the source');
   const unsafe = makeNewsItem({ title: 'Crypto rules coming', link: 'https://example.com/story' }, { source: 'CoinDesk' });
-  assert.equal(unsafe.children[1].children[1].tagName, 'span', 'untrusted links are not clickable');
-  assert.equal(unsafe.children[1].children[1].textContent, 'CoinDesk');
+  assert.equal(unsafe.children[0].children[1].tagName, 'span', 'untrusted links are not clickable');
+  assert.equal(unsafe.children[0].children[1].textContent, 'CoinDesk');
   const noSource = makeNewsItem({ title: 'Crypto rules coming' });
-  assert.equal(noSource.children[1].children[1].textContent, 'Financial media');
+  assert.equal(noSource.children[0].children[1].textContent, 'Financial media');
 });
 
 test('news restores saved stories immediately and retains newer cached stories through partial failures', async () => {
@@ -402,6 +405,74 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   const link = list.children[0].children[0].children[0];
   assert.equal(link.textContent, '🔴 #HYPE Liquidated Long: $16.24K at $60.53');
   assert.match(link.href, /^https:\/\/app\.hyperliquid\.xyz\//);
+});
+
+test('shared liquidation cache merges with live and local events without duplicates', async () => {
+  const now = Date.now(), storage = new Map(), elements = new Map();
+  const local = { exchange: 'Bybit', symbol: 'ETHUSDT', coin: 'ETH', side: 'SHORT', price: 2500, notional: 25000, time: now - 3000 };
+  const shared = { exchange: 'Bitget', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 50000, notional: 30000, time: now - 2000 };
+  const live = { ...local, symbol: 'SOLUSDT', coin: 'SOL', time: now - 1000 };
+  storage.set('wickbreaker-liquidations-v1', JSON.stringify([local]));
+  let resolveShared;
+  const node = () => ({ children: [], append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; } });
+  const context = vm.createContext({
+    document: { querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => [], createElement: node },
+    localStorage: { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) },
+    URL, Intl, AbortSignal, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
+    WebSocket: class { addEventListener() {} },
+    fetch: (url) => url.includes('liquidations-cache.json')
+      ? new Promise((resolve) => { resolveShared = resolve; })
+      : new Promise(() => {})
+  });
+  for (const file of ['./feed-cache.js', './arcade/events.js', './liquidations.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
+  context.addLiquidation(live);
+  resolveShared({ ok: true, json: async () => [shared, local, { ...shared, time: now + 120000 }, { ...shared, imminent: true }] });
+  await new Promise(setImmediate);
+  const rows = elements.get('#liquidation-list').children;
+  assert.equal(rows.length, 3);
+  assert.match(rows[0].children[0].children[0], /SOL/);
+  assert.match(rows[1].children[1].textContent, /^Cached · /);
+  assert.equal(JSON.parse(storage.get('wickbreaker-liquidations-v1')).length, 3);
+  context.addLiquidation(shared);
+  assert.equal(elements.get('#liquidation-list').children.length, 3, 'shared events are deduplicated against live replay');
+});
+
+test('scheduled collector retains the prior snapshot and writes confirmed feed events', async () => {
+  const now = Date.now(), sockets = [], timers = [], writes = [];
+  const previous = { exchange: 'Bybit', symbol: 'ETHUSDT', coin: 'ETH', side: 'SHORT', price: 2500, notional: 25000, time: now - 1000 };
+  class Socket {
+    constructor(url) { this.url = url; this.readyState = 1; this.handlers = {}; sockets.push(this); }
+    addEventListener(name, callback) { this.handlers[name] = callback; }
+    send() {}
+  }
+  const fakeFs = {
+    existsSync: () => true,
+    readFileSync: (path, encoding) => path === 'snapshot.json' ? JSON.stringify([previous]) : fs.readFileSync(path, encoding),
+    writeFileSync: (path, data) => writes.push({ path, data })
+  };
+  let exitCode;
+  const context = vm.createContext({
+    require: (name) => name === 'node:fs' ? fakeFs : require(name),
+    process: { argv: ['node', 'collector', 'snapshot.json'], exit: (code) => { exitCode = code; } },
+    WebSocket: Socket,
+    fetch: () => new Promise(() => {}),
+    AbortSignal, URL, URLSearchParams, Intl, console,
+    setTimeout: (callback, delay) => { timers.push({ callback, delay }); },
+    setInterval() {}, clearInterval() {}, clearTimeout() {}
+  });
+  vm.runInContext(fs.readFileSync('./scripts/collect-liquidations.js', 'utf8'), context);
+  const bitget = sockets.find((socket) => socket.url.includes('bitget'));
+  bitget.handlers.open();
+  bitget.handlers.message({ data: JSON.stringify({ arg: { instType: 'usdt-futures', topic: 'liquidation' }, data: [
+    { symbol: 'BTCUSDT', side: 'buy', price: '50000', amount: '30000', ts: String(now) }
+  ] }) });
+  timers.find((timer) => timer.delay === 270000).callback();
+  assert.equal(exitCode, 0);
+  assert.equal(writes[0].path, 'snapshot.json');
+  const rows = JSON.parse(writes[0].data);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].exchange, 'Bitget');
+  assert.equal(rows[1].exchange, 'Bybit');
 });
 
 test('feed cache handles corrupt data and unavailable storage without blocking feeds', () => {
