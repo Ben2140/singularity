@@ -19,6 +19,7 @@ const liqState = {
   counts: { Hyperliquid: 0, Bybit: 0, Bitget: 0 },
   closeCode: {}
 };
+let renderedLiqKeys = '';
 const LIQ_EXCHANGES = {
   Hyperliquid: { label: 'HyperLiquid', url: () => 'https://app.hyperliquid.xyz/join/CR2140', referral: '' },
   Bybit: { label: 'ByBit', url: (coin, symbol) => `https://www.bybit.com/trade/usdt/${encodeURIComponent(symbol)}`, referral: '' },
@@ -56,14 +57,16 @@ function parseBitgetLiquidations(payload) {
 function liqRender(newKey) {
   const visible = liqState.rows.filter((row) => liqState.filter === 'all' || row.exchange === liqState.filter);
   const list = liqDom('#liquidation-list');
-  if (!visible.length) {
+  const keys = JSON.stringify([liqState.filter, ...visible.map(liqKey)]);
+  if (keys !== renderedLiqKeys && !visible.length) {
     const empty = document.createElement('p');
     empty.className = 'live-empty';
     empty.textContent = `No liquidations of $${LIQ_MIN_NOTIONAL.toLocaleString('en-US')} or more seen yet${liqState.filter === 'all' ? '' : ` on ${liqState.filter}`}. Listening…`;
     list.replaceChildren(empty);
-  } else {
+  } else if (keys !== renderedLiqKeys) {
     list.replaceChildren(...visible.map((row) => liqRow(row, liqKey(row) === newKey)));
   }
+  renderedLiqKeys = keys;
   liqDom('#liquidation-count').textContent = String(visible.length).padStart(2, '0');
   const live = Object.values(liqState.status).filter((value) => value.startsWith('LIVE')).length;
   liqDom('#flow-state').textContent = live ? `${live}/3 LIVE` : Object.values(liqState.status).every((value) => value === 'WAITING' || value === 'CONNECTING') ? 'CONNECTING' : 'UNAVAILABLE';
@@ -88,9 +91,8 @@ function liqLink(row) {
 }
 function liqRow(row, isNew) {
   const article = document.createElement('article');
-  article.className = `liq-row ${row.side === 'LONG' ? 'long' : 'short'}${row.imminent ? ' imminent' : ''}`;
+  article.className = `liq-row ${row.side === 'LONG' ? 'long' : 'short'}${row.imminent ? ' imminent' : ''}${isNew ? ' new-item' : ''}`;
   const line = document.createElement('p');
-  if (isNew) line.className = row.side === 'LONG' ? 'flash-down' : 'flash-up';
   const link = document.createElement('a');
   link.href = liqLink(row);
   link.target = '_blank';
@@ -104,7 +106,6 @@ function liqRow(row, isNew) {
   if (liqState.filter === 'all') line.append(message, row.imminent ? ' ' : ' on ', link);
   else {
     link.textContent = message;
-    if (isNew) link.className = line.className;
     line.append(link);
   }
   const time = document.createElement('time');

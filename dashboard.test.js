@@ -12,8 +12,8 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=11"/);
-  assert.match(html, /src="liquidations\.js\?v=6"/);
+  assert.match(html, /src="feeds\.js\?v=12"/);
+  assert.match(html, /src="liquidations\.js\?v=7"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -125,7 +125,7 @@ test('combines completed one-minute candles and makes partial results explicit',
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
   const lists = new Map();
   function element(selector) {
-    if (!lists.has(selector)) lists.set(selector, { textContent: '', children: [], replaceChildren(...items) { this.children = items; }, querySelector() { return null; }, addEventListener() {} });
+    if (!lists.has(selector)) lists.set(selector, { textContent: '', children: [], replaceChildren(...items) { this.children = items; }, querySelector() { return null; }, querySelectorAll() { return this.children; }, addEventListener() {} });
     return lists.get(selector);
   }
   const stamp = ms => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
@@ -154,7 +154,7 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.match(decodeURIComponent(vm.runInContext("newsFeedUrl(['BTC', 'TSLA'])", context)), /Bitcoin OR TSLA when:1d/);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
-  assert.equal(element('#breaking-list').children.length, 5, 'duplicates are dropped and older stories stay visible');
+  assert.equal(element('#breaking-list').children.length, 3, 'only the latest three unique stories remain');
   assert.match(element('#breaking-updated').textContent, /3\/11 sources/);
   const post = (text, time, href) => ({ querySelector: s => s === '.tgme_widget_message_text' ? { textContent: text }
     : { getAttribute: () => href, querySelector: () => ({ getAttribute: () => time }) } });
@@ -210,6 +210,56 @@ test('news places a safe source link inline with the headline', () => {
   assert.equal(noSource.children[1].children[1].textContent, 'Financial media');
 });
 
+test('news shows only the newest breaking tag and fits three or four latest market stories', async () => {
+  const elements = new Map(), now = Date.now();
+  function node() {
+    return {
+      className: '', textContent: '', hidden: false, children: [],
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      querySelector() { return null; },
+      querySelectorAll() { return this.children.filter((child) => child.className?.includes('headline')); },
+      set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
+    };
+  }
+  const element = key => elements.get(key) || elements.set(key, node()).get(key);
+  const list = element('#news-list');
+  list.clientHeight = 300;
+  Object.defineProperty(list, 'scrollHeight', { get() { return this.children.filter((item) => !item.hidden).length * 100; } });
+  let resize;
+  const stories = [2, 4, 0, 3, 1].map((age) => ({
+    title: `Bitcoin story ${age}`, pubDate: new Date(now - age * 60000).toISOString()
+  }));
+  const context = vm.createContext({
+    document: { querySelector: element, createElement: node },
+    fetch: async (url) => url.includes('rss2json')
+      ? { ok: true, json: async () => ({ status: 'ok', items: stories }) }
+      : { ok: false, status: 500 },
+    ResizeObserver: class { constructor(callback) { resize = callback; } observe() {} },
+    AbortSignal, URL, Intl, console, setInterval() {}
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
+  context.onTopAssets(['BTC']);
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.equal(list.children.length, 4);
+  assert.deepEqual(list.children.map((item) => item.children[1].textContent), ['Bitcoin story 0', 'Bitcoin story 1', 'Bitcoin story 2', 'Bitcoin story 3']);
+  assert.ok(list.children.every((item) => item.tagEl.textContent === ''), 'market ticker tags are absent');
+  assert.equal(list.children[3].hidden, true);
+  assert.equal(element('#news-count').textContent, '03');
+  list.clientHeight = 400;
+  resize();
+  assert.equal(list.children[3].hidden, false);
+  assert.equal(element('#news-count').textContent, '04');
+  const breaking = element('#breaking-list').children;
+  assert.equal(breaking.length, 3);
+  assert.deepEqual(breaking.map((item) => item.tagEl.textContent), ['BREAKING', '', '']);
+  const feed = { name: 'Decrypt', hosts: ['decrypt.co'] };
+  context.renderBreaking(stories.slice(1, 4).map((item) => ({ item, feed, time: Date.parse(item.pubDate) })));
+  assert.deepEqual(element('#breaking-list').children.map((item) => item.tagEl.textContent), ['BREAKING', '', '']);
+});
+
 test('news restores saved stories immediately and retains newer cached stories through partial failures', async () => {
   const storage = new Map(), now = Date.now();
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
@@ -221,6 +271,7 @@ test('news restores saved stories immediately and retains newer cached stories t
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       querySelector(selector) { return selector === '.headline' ? this.children.find((child) => child.className?.includes('headline')) : null; },
+      querySelectorAll() { return this.children.filter((child) => child.className?.includes('headline')); },
       set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
     });
     const context = vm.createContext({
@@ -296,6 +347,7 @@ test('market news shows referral fallback until headlines are available', async 
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
       querySelector(selector) { return selector === '.headline' ? this.children.find(child => child.className?.includes('headline')) : null; },
+      querySelectorAll() { return this.children.filter(child => child.className?.includes('headline')); },
       set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
     };
   }
@@ -425,12 +477,13 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   assert.equal(latest.children.length, 10);
   assert.match(latest.children[0].children[0].children[0], /COIN11/);
   assert.match(latest.children[9].children[0].children[0], /COIN2/);
-  assert.equal(latest.children[0].children[0].className, 'flash-down');
+  assert.match(latest.children[0].className, /new-item/);
+  const highlighted = latest.children[0];
   first.context.liqRender();
-  assert.equal(latest.children[0].children[0].className, '', 'status and filter redraws do not reflash old events');
+  assert.equal(latest.children[0], highlighted, 'status redraws preserve the in-progress animation');
   const cappedRestore = launch();
   assert.equal(cappedRestore.elements.get('#liquidation-list').children.length, 10);
-  assert.ok(cappedRestore.elements.get('#liquidation-list').children.every((row) => row.children[0].className === ''));
+  assert.ok(cappedRestore.elements.get('#liquidation-list').children.every((row) => !row.className.includes('new-item')));
 });
 
 test('feed cache handles corrupt data and unavailable storage without blocking feeds', () => {
