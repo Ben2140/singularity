@@ -176,13 +176,9 @@ function restoreMarketNews() {
     symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 10) : []
   })).filter((entry) => entry.item && entry.symbols.length);
   if (!entries.length) return;
-  $feeds('#news-list').replaceChildren(...entries.map((entry) => {
-    const node = makeNewsItem(entry.item, { symbols: entry.symbols });
-    node.timeEl.textContent += ' · cached';
-    return node;
-  }));
+  $feeds('#news-list').replaceChildren(...entries.map((entry) => makeNewsItem(entry.item, { symbols: entry.symbols })));
   $feeds('#news-count').textContent = String(entries.length).padStart(2, '0');
-  $feeds('#news-updated').textContent = 'Cached';
+  $feeds('#news-updated').textContent = '';
 }
 function onTopAssets(symbols) {
   if (symbols.join(',') !== topSymbols.join(',') && $feeds('#news-list').querySelector('.headline')) {
@@ -223,10 +219,9 @@ function renderBreaking(entries) {
     let node = known.get(key);
     if (node) {
       node.tagEl.textContent = isFresh ? 'BREAKING' : 'LATEST';
-      node.timeEl.textContent = `${relativeTime(entry.item.pubDate)}${entry.cached ? ' · cached' : ''}`;
+      node.timeEl.textContent = relativeTime(entry.item.pubDate);
     } else {
       node = makeNewsItem(entry.item, { breaking: true, fresh: isFresh, source: entry.feed.name, hosts: entry.feed.hosts });
-      if (entry.cached) node.timeEl.textContent += ' · cached';
       if (hadItems && !entry.cached) node.className += ' new-item';
     }
     next.set(key, node);
@@ -243,7 +238,7 @@ function restoreBreaking() {
   }).filter(Boolean).sort((a, b) => b.time - a.time);
   if (breakingEntries.length) {
     renderBreaking(breakingEntries);
-    $feeds('#breaking-updated').textContent = 'Cached';
+    $feeds('#breaking-updated').textContent = '';
   }
 }
 async function loadBreaking() {
