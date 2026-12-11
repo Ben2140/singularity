@@ -1,7 +1,7 @@
 'use strict';
 
 const LIQ_MIN_NOTIONAL = 10000;
-const LIQ_LIMIT = 60;
+const LIQ_LIMIT = 10;
 const LIQ_HL_MARKETS = 100;
 const LIQ_AGG_MS = 5000;
 const LIQ_BYBIT_SYMBOLS = 150;
@@ -20,7 +20,7 @@ const liqState = {
   closeCode: {}
 };
 const LIQ_EXCHANGES = {
-  Hyperliquid: { label: 'HyperLiquid', url: (coin) => `https://app.hyperliquid.xyz/trade/${encodeURIComponent(coin)}`, referral: '' },
+  Hyperliquid: { label: 'HyperLiquid', url: () => 'https://app.hyperliquid.xyz/join/CR2140', referral: '' },
   Bybit: { label: 'ByBit', url: (coin, symbol) => `https://www.bybit.com/trade/usdt/${encodeURIComponent(symbol)}`, referral: '' },
   Bitget: { label: 'BitGet', url: (coin, symbol) => `https://www.bitget.com/futures/usdt/${encodeURIComponent(symbol)}`, referral: '' }
 };
@@ -53,7 +53,7 @@ function parseBitgetLiquidations(payload) {
   return records.map((item) => liqEvent('Bitget', item?.symbol, liqCoin(item?.symbol), liqPositionSide(item?.side), item?.price, item?.amount, item?.ts || payload.ts));
 }
 
-function liqRender() {
+function liqRender(newKey) {
   const visible = liqState.rows.filter((row) => liqState.filter === 'all' || row.exchange === liqState.filter);
   const list = liqDom('#liquidation-list');
   if (!visible.length) {
@@ -62,7 +62,7 @@ function liqRender() {
     empty.textContent = `No liquidations of $${LIQ_MIN_NOTIONAL.toLocaleString('en-US')} or more seen yet${liqState.filter === 'all' ? '' : ` on ${liqState.filter}`}. Listening…`;
     list.replaceChildren(empty);
   } else {
-    list.replaceChildren(...visible.map(liqRow));
+    list.replaceChildren(...visible.map((row) => liqRow(row, liqKey(row) === newKey)));
   }
   liqDom('#liquidation-count').textContent = String(visible.length).padStart(2, '0');
   const live = Object.values(liqState.status).filter((value) => value.startsWith('LIVE')).length;
@@ -86,10 +86,11 @@ function liqLink(row) {
   if (exchange.referral) new URLSearchParams(exchange.referral).forEach((value, key) => url.searchParams.set(key, value));
   return url.href;
 }
-function liqRow(row) {
+function liqRow(row, isNew) {
   const article = document.createElement('article');
   article.className = `liq-row ${row.side === 'LONG' ? 'long' : 'short'}${row.imminent ? ' imminent' : ''}`;
   const line = document.createElement('p');
+  if (isNew) line.className = row.side === 'LONG' ? 'flash-down' : 'flash-up';
   const link = document.createElement('a');
   link.href = liqLink(row);
   link.target = '_blank';
@@ -103,12 +104,13 @@ function liqRow(row) {
   if (liqState.filter === 'all') line.append(message, row.imminent ? ' ' : ' on ', link);
   else {
     link.textContent = message;
+    if (isNew) link.className = line.className;
     line.append(link);
   }
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
   time.textContent = row.cached
-    ? `Cached · ${new Date(row.time).toLocaleString()}`
+    ? new Date(row.time).toLocaleString()
     : new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   article.append(line, time);
   return article;
@@ -127,7 +129,7 @@ function addLiquidation(event) {
   liqState.rows.length = Math.min(liqState.rows.length, LIQ_LIMIT);
   feedCache.write('wickbreaker-liquidations-v1', liqState.rows.filter((row) => !row.imminent).map(({ exchange, symbol, coin, side, price, notional, time }) =>
     ({ exchange, symbol, coin, side, price, notional, time })));
-  liqRender();
+  liqRender(key);
 }
 function liqSetStatus(name, value) {
   liqState.status[name] = value;

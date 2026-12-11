@@ -12,8 +12,8 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=10"/);
-  assert.match(html, /src="liquidations\.js\?v=5"/);
+  assert.match(html, /src="feeds\.js\?v=11"/);
+  assert.match(html, /src="liquidations\.js\?v=6"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -243,9 +243,10 @@ test('news restores saved stories immediately and retains newer cached stories t
   assert.equal(first.elements.get('#news-count').textContent, '01');
   const second = launch('offline');
   assert.equal(second.elements.get('#news-count').textContent, '01', 'market headlines restored before network resolves');
-  assert.equal(second.elements.get('#news-updated').textContent, 'Cached');
+  assert.equal(second.elements.get('#news-updated').textContent, '');
+  assert.doesNotMatch(second.elements.get('#news-list').children[0].timeEl.textContent, /cached/i);
   assert.equal(second.elements.get('#breaking-list').children.length, 1, 'breaking headlines restored immediately');
-  assert.match(second.elements.get('#breaking-list').children[0].timeEl.textContent, /cached/);
+  assert.doesNotMatch(second.elements.get('#breaking-list').children[0].timeEl.textContent, /cached/i);
   second.context.onTopAssets(['BTC']);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
@@ -255,7 +256,24 @@ test('news restores saved stories immediately and retains newer cached stories t
   await new Promise(setImmediate);
   await new Promise(setImmediate);
   assert.equal(partial.elements.get('#breaking-list').children.length, 2, 'newer cached news survives partial source responses');
-  assert.match(partial.elements.get('#breaking-list').children[0].timeEl.textContent, /cached/);
+  assert.doesNotMatch(partial.elements.get('#breaking-list').children[0].timeEl.textContent, /cached/i);
+});
+
+test('one random referral promotion is shown after the dashboard heading', () => {
+  const html = fs.readFileSync(require.resolve('./index.html'), 'utf8');
+  const section = html.match(/<div class="intro-promotions">([\s\S]*?)<\/div>/)[1];
+  const links = [...section.matchAll(/<a class="intro-promo" href="([^"]+)" target="_blank" rel="noopener noreferrer"( hidden)?>([^<]+)<\/a>/g)];
+  assert.deepEqual(links.map((link) => link[3]), [
+    'Top DEX · HyperLiquid ↗', 'Smart Money · BasedApp ↗', 'Top Prop · BreakoutProp ↗',
+    'Smart · Propr ↗', 'Top CEX/Prop · Kraken ↗', 'Smart Trade · HyperDash ↗'
+  ]);
+  assert.equal(links.filter((link) => !link[2]).length, 1);
+  const script = fs.readFileSync(require.resolve('./promotions.js'), 'utf8');
+  for (let selected = 0; selected < links.length; selected++) {
+    const promotions = links.map(() => ({ hidden: false }));
+    vm.runInNewContext(script, { document: { querySelectorAll: () => promotions }, Math: { random: () => (selected + 0.5) / links.length, floor: Math.floor } });
+    assert.deepEqual(promotions.map((item) => item.hidden), promotions.map((_, index) => index !== selected));
+  }
 });
 
 test('market news shows referral fallback until headlines are available', async () => {
@@ -379,7 +397,7 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
   function launch() {
     const elements = new Map(), buttons = ['all', 'Hyperliquid', 'Bybit', 'Bitget'].map((exchange) => ({ dataset: { exchange }, classList: { toggle() {} }, setAttribute() {}, addEventListener(_, fn) { this.handler = fn; } }));
-    const node = () => ({ children: [], classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; } });
+    const node = () => ({ className: '', children: [], classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; } });
     const context = vm.createContext({
       document: { querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => buttons, createElement: node },
       localStorage, URL, Intl, AbortSignal, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
@@ -394,14 +412,25 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   first.context.addLiquidation({ ...event, imminent: true, user: '0x1', distance: 0.1, liquidationPrice: 60.5 });
   const restored = launch(), list = restored.elements.get('#liquidation-list');
   assert.equal(list.children.length, 1, 'imminent estimates are not persisted');
-  assert.match(list.children[0].children[1].textContent, /^Cached · /);
+  assert.doesNotMatch(list.children[0].children[1].textContent, /cached/i);
   assert.equal(list.children[0].children[0].children[1], ' on ');
   restored.context.addLiquidation(event);
   assert.equal(list.children.length, 1, 'replayed event is not duplicated');
   restored.buttons[1].handler();
   const link = list.children[0].children[0].children[0];
   assert.equal(link.textContent, '🔴 #HYPE Liquidated Long: $16.24K at $60.53');
-  assert.match(link.href, /^https:\/\/app\.hyperliquid\.xyz\//);
+  assert.equal(link.href, 'https://app.hyperliquid.xyz/join/CR2140');
+  for (let i = 0; i < 12; i++) first.context.addLiquidation({ ...event, symbol: `COIN${i}`, coin: `COIN${i}`, time: now - 100 + i });
+  const latest = first.elements.get('#liquidation-list');
+  assert.equal(latest.children.length, 10);
+  assert.match(latest.children[0].children[0].children[0], /COIN11/);
+  assert.match(latest.children[9].children[0].children[0], /COIN2/);
+  assert.equal(latest.children[0].children[0].className, 'flash-down');
+  first.context.liqRender();
+  assert.equal(latest.children[0].children[0].className, '', 'status and filter redraws do not reflash old events');
+  const cappedRestore = launch();
+  assert.equal(cappedRestore.elements.get('#liquidation-list').children.length, 10);
+  assert.ok(cappedRestore.elements.get('#liquidation-list').children.every((row) => row.children[0].className === ''));
 });
 
 test('feed cache handles corrupt data and unavailable storage without blocking feeds', () => {
