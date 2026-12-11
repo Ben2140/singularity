@@ -6,6 +6,7 @@ const LIQ_HL_MARKETS = 100;
 const LIQ_AGG_MS = 5000;
 const LIQ_BYBIT_SYMBOLS = 150;
 const LIQ_IMMINENT_PCT = 0.5;
+const LIQ_SHARED_CACHE = 'https://raw.githubusercontent.com/Ben2140/singularity/liquidation-cache/liquidations-cache.json';
 const BYBIT_HOSTS = ['api.bybit.com', 'api.bytick.com'];
 const BYBIT_FALLBACK = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'ADA', 'AVAX', 'LINK', 'SUI', 'LTC', 'BCH', 'DOT', 'TRX', 'NEAR', 'APT', 'ARB', 'OP', 'INJ', 'TON', 'HYPE', 'PEPE', 'WIF', 'AAVE', 'UNI', 'FIL', 'ATOM', 'TIA', 'SEI', 'ENA'].map((coin) => `${coin}USDT`);
 const LIQ_HL_INFO = 'https://api.hyperliquid.xyz/info';
@@ -65,9 +66,24 @@ function liqRender() {
     list.replaceChildren(...visible.map(liqRow));
   }
   liqDom('#liquidation-count').textContent = String(visible.length).padStart(2, '0');
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(liqFitRows);
   const live = Object.values(liqState.status).filter((value) => value.startsWith('LIVE')).length;
   liqDom('#flow-state').textContent = live ? `${live}/3 LIVE` : Object.values(liqState.status).every((value) => value === 'WAITING' || value === 'CONNECTING') ? 'CONNECTING' : 'UNAVAILABLE';
   liqDom('#liquidation-status').textContent = `${Object.entries(liqState.status).map(([name, value]) => `${name} ${value}${liqState.counts[name] ? ` · ${liqState.counts[name]} seen` : ''}`).join(' · ')}.${liqState.note ? ` ${liqState.note}` : ''}`;
+}
+function liqFitRows() {
+  const list = liqDom('#liquidation-list');
+  const rows = [...list.querySelectorAll('.liq-row')];
+  rows.forEach((row) => { row.hidden = false; });
+  const bottom = list.getBoundingClientRect().bottom;
+  let shown = 0, full = false;
+  for (const row of rows) {
+    if (full || row.getBoundingClientRect().bottom > bottom + 0.5) {
+      row.hidden = true;
+      full = true;
+    } else shown++;
+  }
+  liqDom('#liquidation-count').textContent = String(shown).padStart(2, '0');
 }
 function liqAmount(value) {
   const compact = (number, suffix) => `$${Number(number.toFixed(2)).toString()}${suffix}`;
@@ -399,15 +415,39 @@ function startBitget() {
   });
 }
 
-const cachedLiquidations = feedCache.read('wickbreaker-liquidations-v1');
-if (Array.isArray(cachedLiquidations)) {
-  liqState.rows = cachedLiquidations.filter((row) => row && Object.hasOwn(LIQ_EXCHANGES, row.exchange)
+function mergeCachedLiquidations(cachedLiquidations) {
+  if (!Array.isArray(cachedLiquidations)) return;
+  const cached = cachedLiquidations.filter((row) => row && Object.hasOwn(LIQ_EXCHANGES, row.exchange)
     && typeof row.symbol === 'string' && typeof row.coin === 'string' && ['LONG', 'SHORT'].includes(row.side)
     && Number.isFinite(row.price) && row.price > 0 && Number.isFinite(row.notional) && row.notional >= LIQ_MIN_NOTIONAL
     && Number.isFinite(row.time) && row.time > 0 && row.time <= Date.now() + 60000 && !row.imminent)
-    .sort((a, b) => b.time - a.time).slice(0, LIQ_LIMIT).map((row) => ({ ...row, cached: true }));
-  liqState.rows.forEach((row) => liqState.seen.add(liqKey(row)));
+    .map((row) => ({ ...row, cached: true }));
+  const keys = new Set(liqState.rows.map(liqKey));
+  for (const row of cached) {
+    const key = liqKey(row);
+    if (!keys.has(key)) {
+      keys.add(key);
+      liqState.rows.push(row);
+      liqState.seen.add(key);
+    }
+  }
+  liqState.rows.sort((a, b) => b.time - a.time);
+  liqState.rows.length = Math.min(liqState.rows.length, LIQ_LIMIT);
 }
+async function loadSharedLiquidations() {
+  try {
+    const response = await fetch(`${LIQ_SHARED_CACHE}?t=${Math.floor(Date.now() / 60000)}`, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`Shared cache request failed (${response.status})`);
+    const rows = await response.json();
+    if (!Array.isArray(rows)) throw new Error('Invalid shared cache');
+    mergeCachedLiquidations(rows);
+    feedCache.write('wickbreaker-liquidations-v1', liqState.rows.filter((row) => !row.imminent));
+    liqRender();
+  } catch (error) {
+    console.warn('Shared liquidation cache unavailable', error);
+  }
+}
+mergeCachedLiquidations(feedCache.read('wickbreaker-liquidations-v1'));
 document.querySelectorAll('.liq-filter').forEach((button) => button.addEventListener('click', () => {
   liqState.filter = button.dataset.exchange;
   document.querySelectorAll('.liq-filter').forEach((item) => {
@@ -417,6 +457,8 @@ document.querySelectorAll('.liq-filter').forEach((button) => button.addEventList
   liqRender();
 }));
 liqRender();
+if (typeof ResizeObserver === 'function') new ResizeObserver(liqFitRows).observe(liqDom('#liquidation-list'));
+if (!globalThis.LIQUIDATION_COLLECTOR) loadSharedLiquidations();
 startHyperliquid();
 startBybit();
 startBitget();

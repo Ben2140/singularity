@@ -123,15 +123,8 @@ function fetchBreakingSource(feed) {
 function makeNewsItem(item, options = {}) {
   const article = document.createElement('article');
   article.className = `headline live-event${options.breaking ? ' breaking-event' : ''}`;
-  const meta = document.createElement('div');
-  meta.className = 'headline-meta';
-  const tag = document.createElement('b');
-  tag.className = 'category';
-  tag.textContent = options.breaking ? (options.fresh ? 'BREAKING' : 'LATEST') : (options.symbols || []).join(' · ') || 'MEDIA';
   const time = document.createElement('time');
   time.textContent = relativeTime(item.pubDate);
-  meta.append(tag, time);
-  article.tagEl = tag;
   article.timeEl = time;
   const title = document.createElement('h3');
   const fullTitle = textOnly(item.title) || 'Untitled headline';
@@ -149,8 +142,8 @@ function makeNewsItem(item, options = {}) {
     source.target = '_blank';
     source.rel = 'noopener noreferrer';
   }
-  title.append(' ', source);
-  article.append(meta, title);
+  title.append(' ', source, ' ', time);
+  article.append(title);
   return article;
 }
 function showNewsMessage(list, text) {
@@ -222,7 +215,6 @@ function renderBreaking(entries) {
     const key = textOnly(entry.item.title).toLowerCase(), isFresh = now - entry.time <= BREAKING_WINDOW_MS;
     let node = known.get(key);
     if (node) {
-      node.tagEl.textContent = isFresh ? 'BREAKING' : 'LATEST';
       node.timeEl.textContent = `${relativeTime(entry.item.pubDate)}${entry.cached ? ' · cached' : ''}`;
     } else {
       node = makeNewsItem(entry.item, { breaking: true, fresh: isFresh, source: entry.feed.name, hosts: entry.feed.hosts });
