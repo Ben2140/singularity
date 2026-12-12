@@ -328,7 +328,7 @@ function drawKeyLevelCard() {
     const row = document.createElement('p');
     row.className = `kl-row${level === nearest ? ' nearest' : ''}`;
     const name = document.createElement('span'), value = document.createElement('b'), away = document.createElement('i');
-    name.textContent = `${level.scope} ${level.kind}`;
+    name.textContent = `${level.isNew ? 'New ' : ''}${level.scope} ${level.kind}`;
     value.textContent = klPrice(level.value);
     const distance = (level.value / current - 1) * 100;
     away.textContent = `${distance > 0 ? '+' : ''}${distance.toFixed(2)}%`;

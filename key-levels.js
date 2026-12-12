@@ -41,8 +41,8 @@ function computeKeyLevels(candles, now = Date.now()) {
 // The current day and week extremes also include the live price, which the cached candles may not have seen yet.
 function extendKeyLevels(levels, price) {
   if (!(price > 0)) return levels;
-  return levels.map((level) => (level.scope === 'Daily' || level.scope === 'Weekly') && level.kind === 'High' ? { ...level, value: Math.max(level.value, price) }
-    : (level.scope === 'Daily' || level.scope === 'Weekly') && level.kind === 'Low' ? { ...level, value: Math.min(level.value, price) } : level);
+  return levels.map((level) => (level.scope === 'Daily' || level.scope === 'Weekly') && level.kind === 'High' && price > level.value ? { ...level, value: price, isNew: true }
+    : (level.scope === 'Daily' || level.scope === 'Weekly') && level.kind === 'Low' && price < level.value ? { ...level, value: price, isNew: true } : level);
 }
 function klPrice(value) {
   return `$${value.toLocaleString('en-US', value >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
@@ -59,7 +59,7 @@ function matchKeyLevels(price, levels, pct = KL_MATCH_PCT) {
     const scopes = cluster.filter((level) => level.kind === kind).map((level) => level.scope);
     return scopes.length ? `${scopes.join('/')} ${kind}` : '';
   }).filter(Boolean).join(' / ');
-  return { label, value: anchor, count: cluster.length, text: `Key Level${cluster.length > 1 ? 's' : ''}: ${label} at ${klPrice(anchor)}` };
+  return { label, value: anchor, count: cluster.length, text: `${cluster.some((level) => level.isNew) ? 'New ' : ''}Key Level${cluster.length > 1 ? 's' : ''}: ${label} at ${klPrice(anchor)}` };
 }
 
 const klCache = new Map();

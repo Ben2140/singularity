@@ -1,7 +1,7 @@
 'use strict';
 
 const LIQ_MIN_NOTIONAL = 10000;
-const LIQ_LIMIT = 10;
+const LIQ_LIMIT = 100;
 const LIQ_HL_MARKETS = 100;
 const LIQ_AGG_MS = 5000;
 const LIQ_BYBIT_SYMBOLS = 150;
@@ -158,6 +158,7 @@ function liqKey(event) {
 }
 function addLiquidation(event) {
   if (!event || !(event.notional >= LIQ_MIN_NOTIONAL) || Date.now() - event.time > 5 * 60000) return;
+  liqSyncFromCache();
   const key = liqKey(event);
   if (liqState.seen.has(key)) return;
   liqState.seen.add(key);
@@ -174,14 +175,19 @@ function addLiquidation(event) {
   if (!event.imminent) liqAttachKeyLevel(event);
 }
 function liqPersist() {
-  feedCache.write('wickbreaker-liquidations-v1', liqState.rows.filter((row) => !row.imminent).map(({ exchange, symbol, coin, side, price, notional, time, keyLevel }) =>
+  const rows = new Map(liqCachedRows(feedCache.read('wickbreaker-liquidations-v1')).map((row) => [liqKey(row), row]));
+  for (const row of liqState.rows.filter((item) => !item.imminent)) {
+    const previous = rows.get(liqKey(row));
+    rows.set(liqKey(row), { ...previous, ...row, keyLevel: row.keyLevel || previous?.keyLevel });
+  }
+  feedCache.write('wickbreaker-liquidations-v1', [...rows.values()].sort((a, b) => b.time - a.time).slice(0, LIQ_LIMIT).map(({ exchange, symbol, coin, side, price, notional, time, keyLevel }) =>
     ({ exchange, symbol, coin, side, price, notional, time, ...(keyLevel ? { keyLevel } : {}) })));
 }
 // Looks up the market's daily/weekly levels and annotates the alert when the liquidation price lands on one.
 async function liqAttachKeyLevel(event) {
   try {
     const ids = event.exchange === 'Hyperliquid' ? { hl: event.symbol } : { hl: event.coin, binance: event.symbol };
-    const match = matchKeyLevels(event.price, await loadKeyLevels(ids));
+    const match = matchKeyLevels(event.price, extendKeyLevels(await loadKeyLevels(ids), event.price));
     if (!match || event.keyLevel === match.text) return;
     event.keyLevel = match.text;
     liqPersist();
@@ -508,9 +514,11 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('storage', (event) => { if (event.key === 'wickbreaker-liquidations-v1') liqSyncFromCache(); });
 }
 // Returning to a backgrounded tab (common on mobile): replace silent sockets and pull anything another tab saved.
+let liqHiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  liqReconnectAll(15000);
+  if (document.visibilityState !== 'visible') { liqHiddenAt = Date.now(); return; }
+  liqReconnectAll(liqHiddenAt && Date.now() - liqHiddenAt > 15000 ? -1 : 15000);
+  liqHiddenAt = 0;
   liqSyncFromCache();
 });
 setInterval(() => liqReconnectAll(60000), 15000);
