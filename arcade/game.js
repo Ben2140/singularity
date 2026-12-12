@@ -5,6 +5,7 @@ const DAY=86400000,GRAVITY=900,FLAP_VELOCITY=-300;
 const state={asset:'BTC',generation:0,liveSince:Date.now()-5000,price:0,priceAt:0,lastMidAt:0,levels:{},levelDay:Math.floor(Date.now()/DAY)*DAY,liveExtremes:new Map(),socket:null,pingTimer:null,pollGeneration:null,bias:'',playerY:.5,velocity:0,run:'ready',width:0,height:0,score:0,printCount:0,items:[],trades:[],raf:0,retry:0,lastTradeAt:0,lastWsTradeAt:0,seen:new Set(),seenOrder:[],lastFrame:0,feedSource:'WAITING',paused:false,inspectToken:0,fx:[]};
 const money=n=>n>=1000?'$'+n.toLocaleString('en-US',{maximumFractionDigits:2}):'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
 const compactPrice=n=>n>=1e9?'$'+(n/1e9).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'B':n>=1e6?'$'+(n/1e6).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'M':n>=1e4?'$'+(n/1e3).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'K':money(n);
+const liqMoney=n=>n>=100?'$'+n.toLocaleString('en-US',{maximumFractionDigits:0}):money(n);
 const qty=n=>Number(n||0).toLocaleString('en-US',{maximumFractionDigits:4});
 async function post(payload){const r=await fetch(INFO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()}
 const currentLeverage=new Map();
@@ -38,10 +39,16 @@ async function addCurrentLeverage(row,event){
  }catch(error){console.warn(`Could not load current leverage for ${event.coin} position`,error)}
 }
 function nearbyLevel(price){
- const levels=[['Daily High','dh'],['Daily Open','dO'],['Daily Low','dl'],['Previous Day High','ph'],['Monday High','mh'],['Weekly Open','wo'],['Weekend High','wh'],['Weekend Open','wO'],['Weekend Low','wl']];
+ const levels=[['Daily High','dh'],['Daily Open','dO'],['Daily Low','dl'],['Previous Day High','ph'],['Previous Day Low','pl'],['Weekly High','wkh'],['Weekly Low','wkl'],['Monday High','mh'],['Weekly Open','wo'],['Weekend High','wh'],['Weekend Open','wO'],['Weekend Low','wl']];
  const matches=levels.map(([name,key])=>({name,value:state.levels[key]})).filter(level=>Number.isFinite(level.value)&&level.value>0&&Math.abs(price-level.value)/level.value<=0.005);
  matches.sort((a,b)=>Math.abs(price-a.value)/a.value-Math.abs(price-b.value)/b.value);
  return matches[0];
+}
+const LEVEL_NAMES={dh:['Daily','High'],dO:['Daily','Open'],dl:['Daily','Low'],ph:['Previous Day','High'],pl:['Previous Day','Low'],mh:['Monday','High'],wo:['Weekly','Open'],wkh:['Weekly','High'],wkl:['Weekly','Low'],wh:['Weekend','High'],wO:['Weekend','Open'],wl:['Weekend','Low']};
+// A liquidation landing on one or more levels (e.g. Daily/Weekly Low) is annotated with a Key Level line.
+function keyLevelNote(price){
+ const levels=Object.entries(LEVEL_NAMES).map(([key,[scope,kind]])=>({scope,kind,value:state.levels[key]})).filter(level=>Number.isFinite(level.value)&&level.value>0);
+ return matchKeyLevels(price,levels)?.text
 }
 function addLiquidation(e){
  if(e.kind!=='RISK'&&e.kind!=='EXCHANGE_LIQUIDATION'&&e.notional<50000)return;
@@ -51,16 +58,19 @@ function addLiquidation(e){
  const row=document.createElement('div');row.className='liquidation-row '+e.side.toLowerCase()+(e.kind==='RISK'?' imminent':'')+(e.exchange?' exchange':'');
  if(e.exchange){
   const amount=Number.isFinite(e.notional)?compactPrice(e.notional):`${qty(e.quantity)} contracts`;
-  const text=document.createElement('span');text.textContent=`${e.side==='LONG'?'🔴':'🟢'} ${e.exchange} #${e.coin} Liquidated ${e.side==='LONG'?'Long':'Short'}: ${amount} at ${compactPrice(e.price)}`;
+  const text=document.createElement('span');text.textContent=`${e.side==='LONG'?'🔴':'🟢'} ${e.exchange} #${e.coin} Liquidated ${e.side==='LONG'?'Long':'Short'}: ${amount} at ${liqMoney(e.price)}`;
+  const note=keyLevelNote(e.price),noteEl=document.createElement('span');noteEl.className='key-level';noteEl.textContent=note?'📌 '+note:'';
   const time=document.createElement('time');time.dateTime=new Date(e.time).toISOString();time.textContent=new Date(e.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  row.append(text,time);feed.prepend(row);while(feed.children.length>100)feed.lastChild.remove();return
+  row.append(text,...(note?[noteEl]:[]),time);feed.prepend(row);while(feed.children.length>100)feed.lastChild.remove();return
  }
  const divisor=e.kind==='RISK'&&e.notional>=1000000?1000000:1000;
  const amount='$'+(e.notional/divisor).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+(divisor===1000000?'M':'K');
- const executionPrice=e.kind==='RISK'?compactPrice(e.price):money(e.price);
- const context=level?` (near current ${level.name} @ ${money(level.value)})`:'';
+ const executionPrice=liqMoney(e.price);
+ const context=e.kind==='RISK'&&level?` (near current ${level.name} @ ${money(level.value)})`:'';
+ const note=e.kind==='RISK'?'':keyLevelNote(e.price);
  const detail=e.kind==='RISK'?`Imminent ${e.side==='LONG'?'Long':'Short'} Liquidation: ${amount} at ${executionPrice}`:`Liquidated ${e.side==='LONG'?'Long':'Short'}: ${amount} at ${executionPrice}`;
  const text=document.createElement('span');text.textContent=`${e.kind==='RISK'?'⚠️ ':''}${e.side==='LONG'?'🔴':'🟢'} #${e.coin} ${detail}${context}`;
+ const noteEl=document.createElement('span');noteEl.className='key-level';noteEl.textContent=note?'📌 '+note:'';
  if(e.kind==='RISK'){
   text.title=`Estimated liquidation price · ${e.distance.toFixed(2)}% from live reference · snapshot ${Math.floor((e.time-e.snapshotTime)/1000)}s old`;
   const referral=document.createElement('a');referral.href='https://app.hyperliquid.xyz/join/CR2140';referral.target='_blank';referral.rel='noopener noreferrer';referral.textContent='[HyperLiquid]';referral.setAttribute('aria-label','Open Hyperliquid using the referral link');
@@ -69,7 +79,7 @@ function addLiquidation(e){
  const dash=document.createElement('a');dash.href='https://hyperdash.info/trader/'+e.user;dash.target='_blank';dash.rel='noopener noreferrer';dash.textContent='[dash]';dash.setAttribute('aria-label','Open liquidated wallet on Hyperdash');
  const chart=document.createElement('a');chart.href='https://app.hyperliquid.xyz/trade/'+encodeURIComponent(e.coin);chart.target='_blank';chart.rel='noopener noreferrer';chart.textContent='[chart]';chart.setAttribute('aria-label','Open market chart on Hyperliquid');
  const time=document.createElement('time');time.dateTime=new Date(e.time).toISOString();time.textContent=new Date(e.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
- row.append(text,dash,chart,time);feed.prepend(row);while(feed.children.length>100)feed.lastChild.remove()
+ row.append(text,...(note?[noteEl]:[]),dash,chart,time);feed.prepend(row);while(feed.children.length>100)feed.lastChild.remove()
 }
 const classifier=createEventClassifier({
  fetchFills:(user,time)=>post({type:'userFillsByTime',user,startTime:Math.max(0,time-5000)}),
@@ -82,7 +92,7 @@ const exchangeLiquidationFeeds=createExchangeLiquidationFeeds({
 });
 function price(p){if(Number.isFinite(p)&&p>0){state.price=p;state.priceAt=Date.now();$('#market-price').textContent=money(p);draw()}}
 function setStatus(text,live=false){$('#connection').textContent=text;$('#status-dot').classList.toggle('live',live)}
-function setLevelValues(){for(const[id,key]of[['daily-high','dh'],['daily-open','dO'],['daily-low','dl'],['previous-high','ph'],['monday-high','mh'],['weekly-open','wo'],['weekend-high','wh'],['weekend-open','wO'],['weekend-low','wl']])$('#'+id).textContent=state.levels[key]?money(state.levels[key]):'—'}
+function setLevelValues(){for(const[id,key]of[['daily-high','dh'],['daily-open','dO'],['daily-low','dl'],['previous-high','ph'],['previous-low','pl'],['weekly-high','wkh'],['weekly-low','wkl'],['monday-high','mh'],['weekly-open','wo'],['weekend-high','wh'],['weekend-open','wO'],['weekend-low','wl']])$('#'+id).textContent=state.levels[key]?money(state.levels[key]):'—'}
 function weekendStart(today){const day=new Date(today).getUTCDay();return today-((day+1)%7)*DAY}
 function weekStart(today){return today-((new Date(today).getUTCDay()+6)%7)*DAY}
 function buildLevels(candles){
@@ -92,7 +102,8 @@ function buildLevels(candles){
  const daily=adjusted.find(c=>c.t===today),previous=adjusted.find(c=>c.t===today-DAY),monday=adjusted.find(c=>c.t===weekStart(today)),weekend=adjusted.filter(c=>c.t>=saturday&&c.t<saturday+2*DAY);
  const completeWeekend=weekend.some(c=>c.t===saturday)&&(today===saturday||weekend.some(c=>c.t===saturday+DAY));
  state.levelDay=today;
- state.levels={dh:daily?.h,dO:daily?.o,dl:daily?.l,ph:previous?.h,mh:monday?.h,wo:monday?.o,wh:completeWeekend?Math.max(...weekend.map(c=>c.h)):undefined,wO:weekend.find(c=>c.t===saturday)?.o,wl:completeWeekend?Math.min(...weekend.map(c=>c.l)):undefined};
+ const week=adjusted.filter(c=>c.t>=weekStart(today));
+ state.levels={dh:daily?.h,dO:daily?.o,dl:daily?.l,ph:previous?.h,pl:previous?.l,wkh:week.length?Math.max(...week.map(c=>c.h)):undefined,wkl:week.length?Math.min(...week.map(c=>c.l)):undefined,mh:monday?.h,wo:monday?.o,wh:completeWeekend?Math.max(...weekend.map(c=>c.h)):undefined,wO:weekend.find(c=>c.t===saturday)?.o,wl:completeWeekend?Math.min(...weekend.map(c=>c.l)):undefined};
  setLevelValues();draw()
 }
 function updateTradeLevels(px,time){
@@ -103,6 +114,8 @@ function updateTradeLevels(px,time){
  if(state.levelDay!==today){rollLevelDay();return}
  if(Number.isFinite(state.levels.dh))state.levels.dh=Math.max(state.levels.dh,px);
  if(Number.isFinite(state.levels.dl))state.levels.dl=Math.min(state.levels.dl,px);
+ if(Number.isFinite(state.levels.wkh))state.levels.wkh=Math.max(state.levels.wkh,px);
+ if(Number.isFinite(state.levels.wkl))state.levels.wkl=Math.min(state.levels.wkl,px);
  if(day===weekStart(today)&&Number.isFinite(state.levels.mh))state.levels.mh=Math.max(state.levels.mh,px);
  if(day===weekendStart(today)||day===weekendStart(today)+DAY){
   if(Number.isFinite(state.levels.wh))state.levels.wh=Math.max(state.levels.wh,px);
@@ -113,8 +126,8 @@ function updateTradeLevels(px,time){
 function rollLevelDay(){
  const today=Math.floor(Date.now()/DAY)*DAY;
  if(state.levelDay===today)return;
- state.levelDay=today;state.levels.dh=state.levels.dO=state.levels.dl=state.levels.ph=undefined;
- if(today===weekStart(today))state.levels.mh=state.levels.wo=undefined;
+ state.levelDay=today;state.levels.dh=state.levels.dO=state.levels.dl=state.levels.ph=state.levels.pl=undefined;
+ if(today===weekStart(today))state.levels.mh=state.levels.wo=state.levels.wkh=state.levels.wkl=undefined;
  if(new Date(today).getUTCDay()===6)state.levels.wh=state.levels.wO=state.levels.wl=undefined;
  for(const day of state.liveExtremes.keys())if(day<Math.min(weekendStart(today),today-DAY,weekStart(today)))state.liveExtremes.delete(day);
  setLevelValues();loadCandles()
@@ -240,7 +253,7 @@ function drawCharacter(x,y){
 }
 function drawSpikes(w,h){const size=Math.max(14,Math.min(22,w/24)),top=h-size-4,count=Math.ceil(w/size);ctx.save();ctx.fillStyle='#ff4d5a';ctx.shadowColor='#ff4d5a';ctx.shadowBlur=10;ctx.beginPath();for(let i=0;i<count;i++){ctx.moveTo(i*size,h);ctx.lineTo(i*size+size/2,top);ctx.lineTo((i+1)*size,h)}ctx.fill();ctx.restore();ctx.fillStyle='#ff4d5a';ctx.fillRect(0,h-4,w,4)}
 function draw(){const w=state.width,h=state.height;if(!w||!h)return;ctx.clearRect(0,0,w,h);ctx.fillStyle='#091310';ctx.fillRect(0,0,w,h);const compact=w<500,labelWidth=compact?62:82,pad={l:18,r:labelWidth,t:48,b:22},cw=Math.max(40,w-pad.l-pad.r),ch=h-pad.t-pad.b,[lo,hi]=getRange(),y=p=>pad.t+(hi-p)/(hi-lo)*ch;ctx.strokeStyle='#a6f36b0d';for(let i=0;i<6;i++){const yy=pad.t+i*ch/5;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w,yy);ctx.stroke()}
- const raw=[['dh','Daily High','#4ade80'],['dO','Daily Open','#f4c96b'],['dl','Daily Low','#ff6b75'],['ph','Prev Day High','#4ade80'],['mh','Monday High','#4ade80'],['wo','Weekly Open','#f4c96b'],['wh','Weekend High','#4ade80'],['wO','Weekend Open','#f4c96b'],['wl','Weekend Low','#ff6b75']].filter(([key])=>Number.isFinite(state.levels[key])&&state.levels[key]>=lo&&state.levels[key]<=hi).map(([key,label,color])=>({key,label,price:money(state.levels[key]),color,y:y(state.levels[key])})).sort((a,b)=>a.y-b.y);
+ const raw=[['dh','Daily High','#4ade80'],['dO','Daily Open','#f4c96b'],['dl','Daily Low','#ff6b75'],['ph','Prev Day High','#4ade80'],['pl','Prev Day Low','#ff6b75'],['wkh','Weekly High','#4ade80'],['wkl','Weekly Low','#ff6b75'],['mh','Monday High','#4ade80'],['wo','Weekly Open','#f4c96b'],['wh','Weekend High','#4ade80'],['wO','Weekend Open','#f4c96b'],['wl','Weekend Low','#ff6b75']].filter(([key])=>Number.isFinite(state.levels[key])&&state.levels[key]>=lo&&state.levels[key]<=hi).map(([key,label,color])=>({key,label,price:money(state.levels[key]),color,y:y(state.levels[key])})).sort((a,b)=>a.y-b.y);
  const groups=[];for(const level of raw){let group=groups.at(-1);if(!group||Math.abs(level.y-group.center)>11){group={center:level.y,levels:[]};groups.push(group)}group.levels.push(level);group.center=group.levels.reduce((sum,item)=>sum+item.y,0)/group.levels.length}
  for(const group of groups){group.levels.forEach((level,index)=>{ctx.strokeStyle=level.color+'aa';ctx.lineWidth=1.5;ctx.setLineDash(level.key[0]==='w'?[5,4]:[]);ctx.beginPath();ctx.moveTo(0,group.center);ctx.lineTo(w,group.center);ctx.stroke();ctx.setLineDash([]);const font=compact?7:8,row=Math.floor(index/2),step=font+4,nameY=group.center-4-(row?(2*row-1)*step+step:0),priceY=row?nameY+step:group.center+font+4;ctx.font=`500 ${font}px "DM Mono", monospace`;const edgePad=4,nameW=ctx.measureText(level.label).width,priceW=ctx.measureText(level.price).width,textW=Math.max(nameW,priceW),solo=group.levels.length===1,left=index%2===0,x0=solo?(w-textW)/2:left?pad.l+edgePad:w-pad.r-textW-edgePad;for(const[text,ty,tw]of[[level.label,nameY,nameW],[level.price,priceY,priceW]]){const x=solo?(w-tw)/2:left?x0:x0+textW-tw;ctx.fillStyle='#07100fdd';ctx.fillRect(x-3,ty-font+1,tw+6,font+3);ctx.fillStyle=level.color;ctx.fillText(text,x,ty)}})}
  if(state.price){const yy=y(state.price);ctx.setLineDash([3,5]);ctx.strokeStyle='#eff6ee88';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,yy);ctx.lineTo(w,yy);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#eef5ef';ctx.font='10px "DM Mono", monospace';ctx.fillText(money(state.price),pad.l+3,Math.max(pad.t+12,yy-6))}
