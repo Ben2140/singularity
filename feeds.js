@@ -202,8 +202,35 @@ function refreshNewsTimes() {
     if (node.timeEl && node.pubDate) node.timeEl.textContent = relativeTime(node.pubDate);
   });
 }
+const NEWS_STOP_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'in', 'is', 'of', 'on', 'the', 'to', 'with']);
+function storyWords(item) {
+  let title = textOnly(item.title);
+  const suffix = title.lastIndexOf(' - ');
+  if (suffix >= 0 && (String(item.link || '').includes('news.google.com/') || title.slice(suffix + 3).toLowerCase() === String(item.author || '').toLowerCase())) title = title.slice(0, suffix);
+  title = title.replace(/^(breaking|just in|news)\s*[:\-]\s*/i, '');
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter((word) => word && !NEWS_STOP_WORDS.has(word));
+}
+function sameStory(a, b) {
+  const leftWords = storyWords(a), rightWords = storyWords(b);
+  const left = new Set(leftWords), right = new Set(rightWords);
+  if (!left.size || !right.size) return false;
+  if (leftWords.join(' ') === rightWords.join(' ')) return true;
+  const overlap = [...left].filter((word) => right.has(word)).length;
+  const numbers = (words) => [...words].filter((word) => /\d/.test(word)).sort().join(' ');
+  return Math.min(left.size, right.size) >= 4 && numbers(left) === numbers(right)
+    && overlap / left.size >= 0.8 && overlap / right.size >= 0.8;
+}
+function uniqueStories(entries, excluded = []) {
+  const selected = [];
+  for (const entry of entries) {
+    if (![...excluded, ...selected].some((other) => sameStory(entry.item, other.item))) selected.push(entry);
+  }
+  return selected;
+}
+let marketEntries = [];
 function renderMarketNews(entries) {
-  const items = entries.map((entry) => makeNewsItem(entry.item));
+  marketEntries = entries;
+  const items = uniqueStories(entries, breakingEntries).slice(0, NEWS_LIMIT).map((entry) => makeNewsItem(entry.item));
   $feeds('#news-list').replaceChildren(...items);
   $feeds('#news-count').textContent = String(items.length).padStart(2, '0');
 }
@@ -214,7 +241,7 @@ function restoreMarketNews() {
     item: cachedNewsItem(entry?.item),
     symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 10) : []
   })).filter((entry) => entry.item && entry.symbols.length && isRecentStory(entry.item))
-    .sort((a, b) => parseFeedDate(b.item.pubDate) - parseFeedDate(a.item.pubDate)).slice(0, NEWS_LIMIT);
+    .sort((a, b) => parseFeedDate(b.item.pubDate) - parseFeedDate(a.item.pubDate));
   if (!entries.length) return;
   renderMarketNews(entries);
   $feeds('#news-updated').textContent = '';
@@ -235,10 +262,10 @@ async function loadNews() {
     if (request !== newsRequest) return;
     const matched = items.map((item) => ({ item, symbols: matchSymbols(textOnly(item.title), symbols), time: parseFeedDate(item.pubDate).getTime() }))
       .filter((entry) => entry.symbols.length && Number.isFinite(entry.time) && entry.time <= Date.now() + 60000 && isRecentStory(entry.item))
-      .sort((a, b) => b.time - a.time).slice(0, NEWS_LIMIT);
+      .sort((a, b) => b.time - a.time);
     if (matched.length) {
       renderMarketNews(matched);
-      feedCache.write('wickbreaker-market-news-v1', matched.map((entry) => ({ item: cachedNewsItem(entry.item), symbols: entry.symbols })));
+      feedCache.write('wickbreaker-market-news-v1', uniqueStories(matched).slice(0, 30).map((entry) => ({ item: cachedNewsItem(entry.item), symbols: entry.symbols })));
       $feeds('#news-updated').textContent = stampNews(matched.map((entry) => entry.item), 'Checked');
     } else if (!list.querySelector('.headline')) {
       $feeds('#news-updated').textContent = 'No matching headlines';
@@ -272,12 +299,13 @@ function renderBreaking(entries) {
 function restoreBreaking() {
   const cached = feedCache.read('wickbreaker-breaking-v1');
   if (!Array.isArray(cached)) return;
-  breakingEntries = cached.slice(0, BREAKING_LIMIT).map((entry) => {
+  breakingEntries = uniqueStories(cached.map((entry) => {
     const item = cachedNewsItem(entry?.item), feed = BREAKING_FEEDS.find((source) => source.name === entry?.source);
     return item && feed ? { item, feed, time: parseFeedDate(item.pubDate).getTime(), cached: true } : null;
-  }).filter(Boolean).sort((a, b) => b.time - a.time);
+  }).filter(Boolean).sort((a, b) => b.time - a.time)).slice(0, BREAKING_LIMIT);
   if (breakingEntries.length) {
     renderBreaking(breakingEntries);
+    if (marketEntries.length) renderMarketNews(marketEntries);
     $feeds('#breaking-updated').textContent = '';
   }
 }
@@ -285,15 +313,11 @@ async function loadBreaking() {
   const list = $feeds('#breaking-list');
   const results = await Promise.allSettled(BREAKING_FEEDS.map((feed) => fetchBreakingSource(feed).then((items) => items.map((item) => ({ item, feed })))));
   const loaded = results.filter((result) => result.status === 'fulfilled');
-  const seen = new Set(), now = Date.now();
-  const fresh = [...loaded.flatMap((result) => result.value), ...breakingEntries]
+  const now = Date.now();
+  const fresh = uniqueStories([...loaded.flatMap((result) => result.value), ...breakingEntries]
     .map((entry) => ({ ...entry, time: parseFeedDate(entry.item.pubDate).getTime() }))
     .filter((entry) => Number.isFinite(entry.time) && entry.time <= now + 60000)
-    .sort((a, b) => b.time - a.time)
-    .filter((entry) => {
-      const key = textOnly(entry.item.title).toLowerCase();
-      return key && !seen.has(key) && seen.add(key);
-    }).slice(0, BREAKING_LIMIT);
+    .sort((a, b) => b.time - a.time)).slice(0, BREAKING_LIMIT);
   if (!loaded.length) {
     $feeds('#breaking-updated').textContent = 'Retrying…';
     return;
@@ -301,6 +325,7 @@ async function loadBreaking() {
   if (fresh.length) {
     breakingEntries = fresh;
     renderBreaking(fresh);
+    if (marketEntries.length) renderMarketNews(marketEntries);
     feedCache.write('wickbreaker-breaking-v1', fresh.map((entry) => ({ item: cachedNewsItem(entry.item), source: entry.feed.name })));
   } else showNewsMessage(list, 'No breaking stories available yet.');
   const note = loaded.length < results.length ? ` · ${loaded.length}/${results.length} sources` : '';

@@ -10,11 +10,11 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=10"/);
-  assert.match(html, /src="key-levels\.js\?v=1"/);
+  assert.match(html, /src="hyperliquid\.js\?v=11"/);
+  assert.match(html, /src="key-levels\.js\?v=2"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=15"/);
-  assert.match(html, /src="liquidations\.js\?v=9"/);
+  assert.match(html, /src="feeds\.js\?v=16"/);
+  assert.match(html, /src="liquidations\.js\?v=10"/);
   assert.match(html, /Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins\./);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
@@ -154,6 +154,12 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.equal(vm.runInContext("matchSymbols('Bitcoin jumps as ETH slips', ['BTC', 'ETH', 'SOL']).join()", context), 'BTC,ETH');
   assert.equal(vm.runInContext("matchSymbols('Methodology of Ethics', ['ETH'])", context).length, 0);
   assert.equal(vm.runInContext("parseFeedDate('2026-12-10 15:00:00').toISOString()", context), '2026-12-10T15:00:00.000Z');
+  const sameStory = vm.runInContext('sameStory', context);
+  assert.ok(sameStory({ title: 'BREAKING: Bitcoin ETF sees record inflows today' },
+    { title: 'Bitcoin ETF sees record inflows today - Reuters', link: 'https://news.google.com/a' }));
+  assert.ok(sameStory({ title: 'Bitcoin ETF sees record inflows today' }, { title: 'Record Bitcoin ETF inflows seen today' }));
+  assert.equal(sameStory({ title: 'Bitcoin ETF inflows reach 100 million' }, { title: 'Bitcoin ETF inflows reach 200 million' }), false);
+  assert.equal(sameStory({ title: 'Bitcoin rises today' }, { title: 'Bitcoin falls today' }), false);
   assert.match(decodeURIComponent(vm.runInContext("newsFeedUrl(['BTC', 'TSLA'])", context)), /Bitcoin OR TSLA when:1d/);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
@@ -180,8 +186,8 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   context.onTopAssets(['BTC', 'TSLA']);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
-  assert.equal(element('#news-list').children.length, 2, 'only headlines mentioning top markets remain');
-  assert.equal(element('#news-count').textContent, '02');
+  assert.equal(element('#news-list').children.length, 1, 'a headline already in breaking news is not repeated');
+  assert.equal(element('#news-count').textContent, '01');
 });
 
 test('news places a safe source link inline with the headline', () => {
@@ -237,7 +243,7 @@ test('news shows only the newest breaking tag and keeps four latest market stori
   const context = vm.createContext({
     document: { addEventListener() {}, querySelector: element, createElement: node },
     fetch: async (url) => url.includes('rss2json')
-      ? { ok: true, json: async () => ({ status: 'ok', items: stories }) }
+      ? { ok: true, json: async () => ({ status: 'ok', items: decodeURIComponent(decodeURIComponent(url)).includes('when:1d') ? stories : stories.map((item) => ({ ...item, title: item.title.replace('Bitcoin', 'Breaking') })) }) }
       : { ok: false, status: 500 },
     AbortSignal, URL, Intl, console, setInterval() {}
   });
@@ -278,7 +284,8 @@ test('news restores saved stories immediately and retains newer cached stories t
       localStorage, AbortSignal, URL, Intl, console, setInterval() {},
       fetch: async (url) => {
         if (mode === 'offline' || (mode === 'partial' && !url.includes('decrypt'))) return { ok: false, status: 429 };
-        const result = mode === 'partial' ? [{ title: 'Older source story', pubDate: new Date(now - 3600000).toISOString() }] : items;
+        const result = mode === 'partial' ? [{ title: 'Older source story', pubDate: new Date(now - 3600000).toISOString() }]
+          : decodeURIComponent(decodeURIComponent(url)).includes('when:1d') ? items : [{ ...items[0], title: 'Rates newest' }];
         return { ok: true, json: async () => ({ status: 'ok', items: result }) };
       }
     });
@@ -492,16 +499,20 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   assert.equal(link.href, 'https://app.hyperliquid.xyz/join/CR2140');
   for (let i = 0; i < 12; i++) first.context.addLiquidation({ ...event, symbol: `COIN${i}`, coin: `COIN${i}`, time: now - 100 + i });
   const latest = first.elements.get('#liquidation-list');
-  assert.equal(latest.children.length, 10);
+  assert.equal(latest.children.length, 14);
   assert.match(latest.children[0].children[0].children[0], /COIN11/);
-  assert.match(latest.children[9].children[0].children[0], /COIN2/);
+  assert.match(latest.children[11].children[0].children[0], /COIN0/);
   assert.match(latest.children[0].className, /new-item/);
   const highlighted = latest.children[0];
   first.context.liqRender();
   assert.equal(latest.children[0], highlighted, 'status redraws preserve the in-progress animation');
   const cappedRestore = launch();
-  assert.equal(cappedRestore.elements.get('#liquidation-list').children.length, 10);
+  assert.equal(cappedRestore.elements.get('#liquidation-list').children.length, 13);
   assert.ok(cappedRestore.elements.get('#liquidation-list').children.every((row) => !row.className.includes('new-item')));
+  restored.context.addLiquidation({ ...event, symbol: 'ETH', coin: 'ETH', time: now });
+  const merged = launch().elements.get('#liquidation-list');
+  assert.equal(merged.children.length, 14, 'a stale tab does not overwrite newer events saved by another tab');
+  assert.match(merged.children[0].children[0].children[0], /ETH/);
 });
 
 test('feed cache handles corrupt data and unavailable storage without blocking feeds', () => {
@@ -636,6 +647,19 @@ test('liquidation rate labels a single hot ticker, the whole market, or low vola
   assert.equal(run(broad, 'Bitget').level, 'LOW', 'the exchange filter narrows the sample');
 });
 
+test('mobile resume reconnects feeds after a long background suspension', () => {
+  const handlers = {}, document = { visibilityState: 'visible', addEventListener(name, fn) { handlers[name] = fn; },
+    querySelector: () => ({ textContent: '', replaceChildren() {} }), querySelectorAll: () => [], createElement: () => ({}) };
+  const context = liquidationContext({ document });
+  vm.runInContext('liqReconnectors.length = 0; var reconnects = 0; liqReconnectors.push({ expectsTraffic: true, silentMs: () => 0, reconnect: () => reconnects++ })', context);
+  document.visibilityState = 'hidden';
+  handlers.visibilitychange();
+  vm.runInContext('liqHiddenAt = Date.now() - 16000', context);
+  document.visibilityState = 'visible';
+  handlers.visibilitychange();
+  assert.equal(vm.runInContext('reconnects', context), 1);
+});
+
 test('liquidation alerts name the key level they hit, without cents', async () => {
   const day = 86400000, today = Math.floor(Date.now() / day) * day;
   const candles = [{ t: today - day, o: 47500, h: 48200, l: 46800 }, { t: today, o: 47400, h: 47900, l: 47157.4 }];
@@ -648,7 +672,7 @@ test('liquidation alerts name the key level they hit, without cents', async () =
 });
 
 test('key levels cluster levels sharing a price and ignore distant ones', () => {
-  const { computeKeyLevels, matchKeyLevels } = require('./key-levels.js');
+  const { computeKeyLevels, extendKeyLevels, matchKeyLevels } = require('./key-levels.js');
   const day = 86400000, wednesday = Date.UTC(2026, 0, 7), monday = wednesday - 2 * day;
   const levels = computeKeyLevels([
     { t: monday, o: 100, h: 110, l: 95 }, { t: monday + day, o: 102, h: 108, l: 99 }, { t: wednesday, o: 101, h: 105, l: 95 }
@@ -658,6 +682,8 @@ test('key levels cluster levels sharing a price and ignore distant ones', () => 
   assert.equal(get('Weekend', 'High'), undefined, 'an incomplete weekend is not reported');
   assert.equal(matchKeyLevels(95.05, levels).text, 'Key Levels: Daily/Weekly Low at $95.00');
   assert.equal(matchKeyLevels(104, levels), null);
+  assert.match(matchKeyLevels(111, extendKeyLevels(levels, 111)).text, /^New Key Levels: Daily\/Weekly High at \$111$/);
+  assert.equal(extendKeyLevels(levels, 110).find((level) => level.scope === 'Weekly' && level.kind === 'High').isNew, undefined);
 });
 
 test('promotion rotates to a different referral every 3-5 minutes', () => {
