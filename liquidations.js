@@ -20,6 +20,10 @@ const liqState = {
   closeCode: {}
 };
 let renderedLiqKeys = '';
+const LIQ_VOL_WINDOW_MS = 5 * 60000;
+const LIQ_VOL_HIGH_COIN = { count: 4, notional: 500000 };
+const LIQ_VOL_HIGH_MARKET = { count: 12, notional: 2000000 };
+const liqLog = [];
 const LIQ_EXCHANGES = {
   Hyperliquid: { label: 'HyperLiquid', url: () => 'https://app.hyperliquid.xyz/join/CR2140', referral: '' },
   Bybit: { label: 'ByBit', url: (coin, symbol) => `https://www.bybit.com/trade/usdt/${encodeURIComponent(symbol)}`, referral: '' },
@@ -54,10 +58,34 @@ function parseBitgetLiquidations(payload) {
   return records.map((item) => liqEvent('Bitget', item?.symbol, liqCoin(item?.symbol), liqPositionSide(item?.side), item?.price, item?.amount, item?.ts || payload.ts));
 }
 
+// Liquidation rate over the last five minutes: a single ticker or the whole market is HIGH once its count or notional crosses a threshold.
+function liqVolatility(log, now = Date.now(), exchange = 'all') {
+  const recent = log.filter((entry) => now - entry.time <= LIQ_VOL_WINDOW_MS && (exchange === 'all' || entry.exchange === exchange));
+  const perCoin = new Map();
+  for (const entry of recent) {
+    const item = perCoin.get(entry.coin) || { coin: entry.coin, count: 0, notional: 0 };
+    item.count++;
+    item.notional += entry.notional;
+    perCoin.set(entry.coin, item);
+  }
+  const hot = [...perCoin.values()].filter((item) => item.count >= LIQ_VOL_HIGH_COIN.count || item.notional >= LIQ_VOL_HIGH_COIN.notional)
+    .sort((a, b) => b.notional - a.notional)[0];
+  const total = recent.reduce((sum, entry) => sum + entry.notional, 0);
+  const perMinute = recent.length / (LIQ_VOL_WINDOW_MS / 60000);
+  const marketHigh = recent.length >= LIQ_VOL_HIGH_MARKET.count || total >= LIQ_VOL_HIGH_MARKET.notional;
+  // A ticker only gets named when it drives the move; otherwise the market as a whole is volatile.
+  const dominant = hot && (hot.notional >= total * 0.5 || !marketHigh);
+  return { level: hot || marketHigh ? 'HIGH' : 'LOW', coin: dominant ? hot.coin : null, perMinute, count: recent.length, notional: total };
+}
+function liqVolatilityText() {
+  const { level, coin } = liqVolatility(liqLog, Date.now(), liqState.filter);
+  return `${level} VOLATILITY${coin ? ` ON $${coin}` : ''}`;
+}
 function liqRender(newKey) {
+  liqDom('#liq-volatility').textContent = liqVolatilityText();
   const visible = liqState.rows.filter((row) => liqState.filter === 'all' || row.exchange === liqState.filter);
   const list = liqDom('#liquidation-list');
-  const keys = JSON.stringify([liqState.filter, ...visible.map(liqKey)]);
+  const keys = JSON.stringify([liqState.filter, ...visible.map((row) => [liqKey(row), row.keyLevel || ''])]);
   if (keys !== renderedLiqKeys && !visible.length) {
     const empty = document.createElement('p');
     empty.className = 'live-empty';
@@ -79,6 +107,7 @@ function liqAmount(value) {
   return compact(value, '');
 }
 function liqPrice(value, digits = 2) {
+  if (value >= 100) return klPrice(value);
   return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: value >= 1 ? digits : 6 })}`;
 }
 // Referral codes are appended here once configured per exchange.
@@ -113,10 +142,15 @@ function liqRow(row, isNew) {
   else line.append(link);
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
+  const level = row.keyLevel ? document.createElement('span') : null;
+  if (level) {
+    level.className = 'liq-level';
+    level.textContent = `📌 ${row.keyLevel}`;
+  }
   time.textContent = row.cached
     ? new Date(row.time).toLocaleString()
     : new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  article.append(line, time);
+  article.append(line, ...(level ? [level] : []), time);
   return article;
 }
 function liqKey(event) {
@@ -131,26 +165,51 @@ function addLiquidation(event) {
   liqState.rows.push(event);
   liqState.rows.sort((a, b) => b.time - a.time);
   liqState.rows.length = Math.min(liqState.rows.length, LIQ_LIMIT);
-  feedCache.write('wickbreaker-liquidations-v1', liqState.rows.filter((row) => !row.imminent).map(({ exchange, symbol, coin, side, price, notional, time }) =>
-    ({ exchange, symbol, coin, side, price, notional, time })));
+  if (!event.imminent) {
+    liqLog.push({ exchange: event.exchange, coin: event.coin, notional: event.notional, time: Date.now() });
+    while (liqLog.length && Date.now() - liqLog[0].time > LIQ_VOL_WINDOW_MS) liqLog.shift();
+  }
+  liqPersist();
   liqRender(key);
+  if (!event.imminent) liqAttachKeyLevel(event);
+}
+function liqPersist() {
+  feedCache.write('wickbreaker-liquidations-v1', liqState.rows.filter((row) => !row.imminent).map(({ exchange, symbol, coin, side, price, notional, time, keyLevel }) =>
+    ({ exchange, symbol, coin, side, price, notional, time, ...(keyLevel ? { keyLevel } : {}) })));
+}
+// Looks up the market's daily/weekly levels and annotates the alert when the liquidation price lands on one.
+async function liqAttachKeyLevel(event) {
+  try {
+    const ids = event.exchange === 'Hyperliquid' ? { hl: event.symbol } : { hl: event.coin, binance: event.symbol };
+    const match = matchKeyLevels(event.price, await loadKeyLevels(ids));
+    if (!match || event.keyLevel === match.text) return;
+    event.keyLevel = match.text;
+    liqPersist();
+    liqRender();
+  } catch (error) { console.warn('Key level lookup failed', error); }
 }
 function liqSetStatus(name, value) {
   liqState.status[name] = value;
   liqRender();
 }
 
-// Reconnecting WebSocket with exponential backoff; `setup` runs on every open and may return a heartbeat message.
+// Reconnecting WebSocket with exponential backoff; `onOpen` runs on every open. A watchdog and `liqReconnectAll`
+// replace sockets that a backgrounded mobile tab left open but silent.
+const liqReconnectors = [];
 function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 20000, isPong, onError }) {
-  let retries = 0;
+  let retries = 0, current = 0, timer, retryTimer, socket, lastMessage = Date.now();
   function connect() {
+    const id = ++current;
+    clearInterval(timer);
+    if (retryTimer) clearTimeout(retryTimer);
     liqSetStatus(name, 'CONNECTING');
-    let timer, socket;
     const retry = () => {
+      if (id !== current) return;
       clearInterval(timer);
       liqSetStatus(name, liqState.closeCode[name] ? `RETRYING (code ${liqState.closeCode[name]})` : 'RETRYING');
-      setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++));
+      retryTimer = setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++));
     };
+    lastMessage = Date.now();
     try {
       socket = new WebSocket(typeof url === 'function' ? url(retries) : url);
     } catch (error) {
@@ -158,26 +217,38 @@ function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 2000
       retry();
       return;
     }
-    socket.addEventListener('open', () => {
+    const mine = socket;
+    mine.addEventListener('open', () => {
+      if (id !== current) return;
       retries = 0;
-      onOpen(socket);
-      if (heartbeat) timer = setInterval(() => { if (socket.readyState === 1) socket.send(heartbeat); }, heartbeatMs);
+      onOpen(mine);
+      if (heartbeat) timer = setInterval(() => { if (mine.readyState === 1) mine.send(heartbeat); }, heartbeatMs);
     });
-    socket.addEventListener('message', (message) => {
+    mine.addEventListener('message', (message) => {
+      if (id !== current) return;
+      lastMessage = Date.now();
       if (isPong?.(message.data)) return;
       let payload;
       try { payload = JSON.parse(message.data); } catch (error) { return; }
       if (payload.event === 'error' || (payload.op === 'subscribe' && payload.success === false)) {
-        if (onError?.(payload, socket)) return;
+        if (onError?.(payload, mine)) return;
         liqSetStatus(name, 'SUBSCRIPTION FAILED');
         console.warn(`${name} liquidation subscription failed`, payload);
         return;
       }
-      onMessage(payload, socket);
+      onMessage(payload, mine);
     });
-    socket.addEventListener('close', (event) => { liqState.closeCode[name] = event?.code; retry(); });
+    mine.addEventListener('close', (event) => { if (id !== current) return; liqState.closeCode[name] = event?.code; retry(); });
   }
+  liqReconnectors.push({
+    silentMs: () => Date.now() - lastMessage,
+    reconnect: () => { const old = socket; retries = 0; connect(); try { old?.close(); } catch (error) { /* already closed */ } },
+    expectsTraffic: Boolean(heartbeat)
+  });
   connect();
+}
+function liqReconnectAll(maxSilentMs) {
+  liqReconnectors.forEach((item) => { if (item.expectsTraffic && item.silentMs() > maxSilentMs) item.reconnect(); });
 }
 
 async function liqJSON(url, options = {}) {
@@ -405,15 +476,45 @@ function startBitget() {
   });
 }
 
-const cachedLiquidations = feedCache.read('wickbreaker-liquidations-v1');
-if (Array.isArray(cachedLiquidations)) {
-  liqState.rows = cachedLiquidations.filter((row) => row && Object.hasOwn(LIQ_EXCHANGES, row.exchange)
+function liqCachedRows(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((row) => row && Object.hasOwn(LIQ_EXCHANGES, row.exchange)
     && typeof row.symbol === 'string' && typeof row.coin === 'string' && ['LONG', 'SHORT'].includes(row.side)
     && Number.isFinite(row.price) && row.price > 0 && Number.isFinite(row.notional) && row.notional >= LIQ_MIN_NOTIONAL
     && Number.isFinite(row.time) && row.time > 0 && row.time <= Date.now() + 60000 && !row.imminent)
-    .sort((a, b) => b.time - a.time).slice(0, LIQ_LIMIT).map((row) => ({ ...row, cached: true }));
-  liqState.rows.forEach((row) => liqState.seen.add(liqKey(row)));
+    .sort((a, b) => b.time - a.time).slice(0, LIQ_LIMIT).map((row) => ({ ...row, keyLevel: typeof row.keyLevel === 'string' ? row.keyLevel.slice(0, 200) : undefined, cached: true }));
 }
+liqState.rows = liqCachedRows(feedCache.read('wickbreaker-liquidations-v1'));
+liqState.rows.forEach((row) => liqState.seen.add(liqKey(row)));
+// Another tab or window saved newer liquidations: merge them in without a refresh.
+function liqSyncFromCache() {
+  let changed = false;
+  for (const row of liqCachedRows(feedCache.read('wickbreaker-liquidations-v1'))) {
+    const key = liqKey(row), known = liqState.rows.find((item) => liqKey(item) === key);
+    if (known) {
+      if (row.keyLevel && !known.keyLevel) { known.keyLevel = row.keyLevel; changed = true; }
+      continue;
+    }
+    liqState.seen.add(key);
+    liqState.rows.push(row);
+    changed = true;
+  }
+  if (!changed) return;
+  liqState.rows.sort((a, b) => b.time - a.time);
+  liqState.rows.length = Math.min(liqState.rows.length, LIQ_LIMIT);
+  liqRender();
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', (event) => { if (event.key === 'wickbreaker-liquidations-v1') liqSyncFromCache(); });
+}
+// Returning to a backgrounded tab (common on mobile): replace silent sockets and pull anything another tab saved.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  liqReconnectAll(15000);
+  liqSyncFromCache();
+});
+setInterval(() => liqReconnectAll(60000), 15000);
+setInterval(() => liqRender(), 10000);
 document.querySelectorAll('.liq-filter').forEach((button) => button.addEventListener('click', () => {
   liqState.filter = button.dataset.exchange;
   document.querySelectorAll('.liq-filter').forEach((item) => {

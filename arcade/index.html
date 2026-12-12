@@ -8,11 +8,12 @@
   <title>Wickbreaker — Bull / Bear Run</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
   <script src="risk.js?v=3" defer></script>
   <script src="events.js?v=5" defer></script>
   <script src="liquidation-feeds.js?v=2" defer></script>
-  <script src="game.js?v=25" defer></script>
+  <script src="../key-levels.js?v=1" defer></script>
+  <script src="game.js?v=26" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -38,7 +39,7 @@
       <p class="data-note">Double-tap a pellet (or click a position) to open that wallet's positions on Hyperdash (third-party site). Pellet heights are randomized for gameplay and do not represent prices. Executions of $10k+ are sampled using account fills; only some executions are checked. Current leverage is fetched separately after an open event and may differ from leverage at execution time. Plain buy/sell prints no longer spawn pellets. Amber pellets indicate sampled positions within 2% of an estimated liquidation price near a current key level, not confirmed liquidations.</p>
     </section>
     <section class="flow-panel"><div class="section-title"><div><p class="eyebrow">LIVE HYPERLIQUID TAPE</p><h2>Trade flow</h2></div><span class="updated" id="flow-updated">Waiting for trades</span></div><div class="flow-grid"><article class="flow-stat"><span>OPEN INTEREST</span><b id="open-interest">—</b><small id="oi-unit">contracts</small></article><article class="flow-stat buy"><span>BUY-INITIATED · 60 SECONDS</span><b id="buy-flow">$0</b><small id="buy-count">0 trades</small></article><article class="flow-stat sell"><span>SELL-INITIATED · 60 SECONDS</span><b id="sell-flow">$0</b><small id="sell-count">0 trades</small></article><div id="flow-feed" class="flow-feed" aria-live="polite"><span>Live trade prints will appear here.</span></div></div><p class="data-note">The public trade tape is not a complete liquidation feed. Account addresses from sampled trades are used for read-only position and fill lookups.</p></section>
-    <section class="levels-panel"><div class="section-title"><div><p class="eyebrow">PRICE REFERENCE · UTC</p><h2>Key levels</h2></div><span id="updated" class="updated">Waiting for candles</span></div><div class="level-grid"><article><span>DAILY HIGH</span><b id="daily-high">—</b></article><article><span>DAILY OPEN</span><b id="daily-open">—</b></article><article><span>DAILY LOW</span><b id="daily-low">—</b></article><article><span>PREV DAY HIGH</span><b id="previous-high">—</b></article><article class="weekend-card"><span>MONDAY HIGH</span><b id="monday-high">—</b></article><article class="weekend-card"><span>WEEKLY OPEN</span><b id="weekly-open">—</b></article><article class="weekend-card"><span>WEEKEND HIGH</span><b id="weekend-high">—</b></article><article class="weekend-card"><span>WEEKEND OPEN</span><b id="weekend-open">—</b></article><article class="weekend-card"><span>WEEKEND LOW</span><b id="weekend-low">—</b></article></div><p class="data-note" id="data-note">Connecting to public Hyperliquid market data…</p></section>
+    <section class="levels-panel"><div class="section-title"><div><p class="eyebrow">PRICE REFERENCE · UTC</p><h2>Key levels</h2></div><span id="updated" class="updated">Waiting for candles</span></div><div class="level-grid"><article><span>DAILY HIGH</span><b id="daily-high">—</b></article><article><span>DAILY OPEN</span><b id="daily-open">—</b></article><article><span>DAILY LOW</span><b id="daily-low">—</b></article><article><span>PREV DAY HIGH</span><b id="previous-high">—</b></article><article><span>PREV DAY LOW</span><b id="previous-low">—</b></article><article><span>WEEKLY HIGH</span><b id="weekly-high">—</b></article><article><span>WEEKLY LOW</span><b id="weekly-low">—</b></article><article class="weekend-card"><span>MONDAY HIGH</span><b id="monday-high">—</b></article><article class="weekend-card"><span>WEEKLY OPEN</span><b id="weekly-open">—</b></article><article class="weekend-card"><span>WEEKEND HIGH</span><b id="weekend-high">—</b></article><article class="weekend-card"><span>WEEKEND OPEN</span><b id="weekend-open">—</b></article><article class="weekend-card"><span>WEEKEND LOW</span><b id="weekend-low">—</b></article></div><p class="data-note" id="data-note">Connecting to public Hyperliquid market data…</p></section>
     <footer><span>WICKBREAKER <i>✳</i> LIVE MARKET ARCADE</span><span>No orders, wallets, or financial advice.</span></footer>
   </main>
 </body>

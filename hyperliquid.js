@@ -14,6 +14,7 @@ const sources = {
 };
 let refreshing = false;
 let topKey = '';
+let latestItems = new Map();
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -172,6 +173,7 @@ function renderMarkets() {
     }
   }
   const all = [...combined.values()].sort((a, b) => b.count - a.count || a.coin.localeCompare(b.coin));
+  latestItems = new Map(all.map(item => [item.coin, item]));
   const top = all.slice(0, DISPLAY_LIMIT).map(item => item.coin);
   if (top.length && top.join(',') !== topKey) {
     topKey = top.join(',');
@@ -183,9 +185,10 @@ function renderMarkets() {
     const icon = /^[a-z0-9]+$/i.test(item.coin) ? `<img src="https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@master/32/color/${item.coin.toLowerCase()}.png" alt="" loading="lazy">` : '';
     const initial = item.coin.slice(0, 1).toUpperCase();
     const change = percent(item.record.change);
-    return `<tr data-coin="${escapeHTML(item.coin)}"><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell" data-value="${item.record.price}">${price(item.record.price)}</td><td class="right mono change-cell${change.className}">${change.text}</td></tr>`;
+    return `<tr data-coin="${escapeHTML(item.coin)}" tabindex="0"><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell" data-value="${item.record.price}">${price(item.record.price)}</td><td class="right mono change-cell${change.className}">${change.text}</td></tr>`;
   }).join(''));
   $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove(), { once: true }));
+  refreshKeyLevelCard();
   $('#empty').hidden = visible.length > 0 || all.length === 0;
   $('#market-loading').hidden = all.length > 0;
   $('#market-loading').textContent = refreshing ? 'Loading exchange candles…' : 'No current candle counts available. Retrying…';
@@ -224,19 +227,30 @@ function scheduleLiveRender() {
   if (liveTimer) return;
   liveTimer = setTimeout(() => { liveTimer = null; renderMarkets(); }, 1000);
 }
+const liveReconnects = [];
+// Reconnects on close and also when a backgrounded mobile tab leaves the socket open but silent.
 function liveStream(url, onOpen, onMessage) {
   if (typeof WebSocket !== 'function') return;
-  let retries = 0, heartbeat;
+  let retries = 0, heartbeat, current = 0, lastMessage = Date.now(), timer;
   const connect = () => {
+    const id = ++current;
     let socket;
-    const retry = () => { clearInterval(heartbeat); setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++)); };
+    clearTimeout(timer);
+    const retry = () => { if (id !== current) return; clearInterval(heartbeat); timer = setTimeout(connect, Math.min(30000, 1000 * 2 ** retries++)); };
     try { socket = new WebSocket(url); } catch (error) { retry(); return; }
-    socket.addEventListener('open', () => { retries = 0; heartbeat = onOpen(socket); });
+    lastMessage = Date.now();
+    socket.addEventListener('open', () => { if (id !== current) return; retries = 0; heartbeat = onOpen(socket); });
     socket.addEventListener('message', event => {
+      if (id !== current) return;
+      lastMessage = Date.now();
       try { if (onMessage(JSON.parse(event.data))) scheduleLiveRender(); } catch (error) { /* ignore malformed frames */ }
     });
     socket.addEventListener('close', retry);
+    reconnect.socket = socket;
   };
+  const reconnect = () => { clearInterval(heartbeat); try { reconnect.socket?.close(); } catch (error) { /* already closed */ } connect(); };
+  reconnect.silentMs = () => Date.now() - lastMessage;
+  liveReconnects.push(reconnect);
   connect();
 }
 function startLivePrices() {
@@ -270,6 +284,87 @@ function startLivePrices() {
     return changed;
   });
 }
+// Hover (desktop), focus or tap (mobile) on a market row shows its daily/weekly/weekend key levels.
+const levelCard = { coin: null, pinned: false, levels: [], element: null, row: null };
+function levelIds(item) {
+  return item.source === 'Hyperliquid' ? { hl: item.record.coin } : { hl: item.coin, binance: item.record.symbol };
+}
+function cardElement() {
+  if (!levelCard.element) {
+    levelCard.element = document.createElement('div');
+    levelCard.element.id = 'key-levels-card';
+    levelCard.element.setAttribute('role', 'tooltip');
+    levelCard.element.hidden = true;
+    document.body.append(levelCard.element);
+  }
+  return levelCard.element;
+}
+function hideKeyLevelCard() {
+  levelCard.coin = null;
+  levelCard.pinned = false;
+  if (levelCard.element) levelCard.element.hidden = true;
+}
+function positionKeyLevelCard() {
+  const card = cardElement(), rect = levelCard.row.getBoundingClientRect();
+  const width = card.offsetWidth, height = card.offsetHeight;
+  const left = Math.max(8, Math.min(rect.left + 12, window.innerWidth - width - 8));
+  const below = rect.bottom + 6 + height <= window.innerHeight;
+  card.style.left = `${left}px`;
+  card.style.top = `${Math.max(8, below ? rect.bottom + 6 : rect.top - height - 6)}px`;
+}
+function drawKeyLevelCard() {
+  const item = latestItems.get(levelCard.coin);
+  if (!item) { hideKeyLevelCard(); return; }
+  const current = item.record.price;
+  const levels = extendKeyLevels(levelCard.levels, current);
+  const nearest = levels.reduce((best, level) => (!best || Math.abs(level.value - current) < Math.abs(best.value - current) ? level : best), null);
+  const title = document.createElement('p');
+  title.className = 'kl-title';
+  title.textContent = `${item.coin} KEY LEVELS · UTC`;
+  const now = document.createElement('p');
+  now.className = 'kl-now';
+  now.textContent = `Price ${klPrice(current)}`;
+  const body = levels.length ? levels.map(level => {
+    const row = document.createElement('p');
+    row.className = `kl-row${level === nearest ? ' nearest' : ''}`;
+    const name = document.createElement('span'), value = document.createElement('b'), away = document.createElement('i');
+    name.textContent = `${level.scope} ${level.kind}`;
+    value.textContent = klPrice(level.value);
+    const distance = (level.value / current - 1) * 100;
+    away.textContent = `${distance > 0 ? '+' : ''}${distance.toFixed(2)}%`;
+    row.append(name, value, away);
+    return row;
+  }) : [Object.assign(document.createElement('p'), { className: 'kl-empty', textContent: levelCard.loading ? 'Loading key levels…' : 'Key levels unavailable.' })];
+  cardElement().replaceChildren(title, now, ...body);
+  cardElement().hidden = false;
+  positionKeyLevelCard();
+}
+function refreshKeyLevelCard() {
+  if (levelCard.coin && levelCard.element && !levelCard.element.hidden) drawKeyLevelCard();
+}
+async function showKeyLevelCard(row, pinned) {
+  const coin = row?.dataset.coin, item = latestItems.get(coin);
+  if (!item) return;
+  if (levelCard.coin === coin && !levelCard.element?.hidden) { levelCard.pinned ||= pinned; return; }
+  Object.assign(levelCard, { coin, pinned, row, levels: [], loading: true });
+  drawKeyLevelCard();
+  const levels = await loadKeyLevels(levelIds(item));
+  if (levelCard.coin !== coin) return;
+  Object.assign(levelCard, { levels, loading: false });
+  drawKeyLevelCard();
+}
+const tickerRows = $('#ticker-rows');
+tickerRows.addEventListener('mouseover', event => { const row = event.target.closest?.('tr'); if (row && !levelCard.pinned) showKeyLevelCard(row, false); });
+tickerRows.addEventListener('mouseleave', () => { if (!levelCard.pinned) hideKeyLevelCard(); });
+tickerRows.addEventListener('focusin', event => { const row = event.target.closest?.('tr'); if (row) { hideKeyLevelCard(); showKeyLevelCard(row, true); } });
+tickerRows.addEventListener('click', event => {
+  const row = event.target.closest?.('tr');
+  if (!row) return;
+  if (levelCard.coin === row.dataset.coin && levelCard.pinned) hideKeyLevelCard(); else { hideKeyLevelCard(); showKeyLevelCard(row, true); }
+});
+document.addEventListener('click', event => { if (levelCard.coin && !event.target.closest?.('#ticker-rows, #key-levels-card')) hideKeyLevelCard(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') hideKeyLevelCard(); });
+if (typeof window !== 'undefined') window.addEventListener('scroll', () => { if (levelCard.coin && levelCard.row?.isConnected) positionKeyLevelCard(); }, { passive: true });
 $('#search').addEventListener('input', renderMarkets);
 document.addEventListener('keydown', event => {
   if (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) { event.preventDefault(); $('#search').focus(); }
@@ -284,3 +379,10 @@ startLivePrices();
 setInterval(updateClock, 1000);
 setInterval(renderMarkets, 15000);
 setInterval(refreshMarkets, REFRESH_MS);
+setInterval(() => liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 45000) reconnect(); }), 15000);
+// Returning to a backgrounded tab (common on mobile) refreshes immediately instead of waiting for the next timer.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 15000) reconnect(); });
+  refreshMarkets();
+});

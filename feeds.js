@@ -55,12 +55,34 @@ function relativeTime(value) {
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
-async function fetchFeed(feedUrl) {
-  const response = await fetch(`${RSS_BRIDGE}${encodeURIComponent(feedUrl)}`, { signal: AbortSignal.timeout(15000) });
+// The RSS bridge caches each feed URL, so a per-minute parameter keeps polls from returning stale copies.
+function freshUrl(url) {
+  return `${url}${url.includes('?') ? '&' : '?'}_=${Math.floor(Date.now() / 60000)}`;
+}
+async function fetchBridge(feedUrl) {
+  const response = await fetch(`${RSS_BRIDGE}${encodeURIComponent(freshUrl(feedUrl))}`, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error(`Feed request failed (${response.status})`);
   const data = await response.json();
   if (data.status !== 'ok' || !Array.isArray(data.items)) throw new Error(data.message || 'Feed is unavailable');
   return data.items;
+}
+function parseRssItems(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  return [...doc.querySelectorAll('item')].map((item) => ({
+    title: item.querySelector('title')?.textContent || '',
+    pubDate: item.querySelector('pubDate')?.textContent || '',
+    link: item.querySelector('link')?.textContent || '',
+    author: item.querySelector('source')?.textContent || ''
+  })).filter((item) => item.title && item.pubDate);
+}
+// Falls back to reading the RSS directly through a CORS proxy when the bridge is down.
+async function fetchFeed(feedUrl) {
+  try {
+    return await fetchBridge(feedUrl);
+  } catch (bridgeError) {
+    console.warn('RSS bridge unavailable; trying direct feed', bridgeError);
+    try { return await fetchViaProxy(freshUrl(feedUrl), parseRssItems, 'No feed items found'); } catch { throw bridgeError; }
+  }
 }
 const TEXT_PROXIES = ['https://api.allorigins.win/raw?url=', 'https://corsproxy.io/?url='];
 async function fetchViaProxy(target, parse, emptyMessage) {
@@ -132,6 +154,7 @@ function makeNewsItem(item, options = {}) {
   meta.append(tag, time);
   article.tagEl = tag;
   article.timeEl = time;
+  article.pubDate = item.pubDate;
   const title = document.createElement('h3');
   const fullTitle = textOnly(item.title) || 'Untitled headline';
   const separator = fullTitle.lastIndexOf(' - ');
@@ -167,6 +190,18 @@ function cachedNewsItem(item) {
     author: typeof item.author === 'string' ? item.author.slice(0, 500) : ''
   };
 }
+const MAX_STORY_AGE_MS = 24 * 3600000;
+const isRecentStory = (item) => Date.now() - parseFeedDate(item.pubDate).getTime() <= MAX_STORY_AGE_MS;
+// Shows when the feed was checked and how old its newest story is, so unchanged feeds are not mistaken for fresh ones.
+function stampNews(items, prefix) {
+  const newest = Math.max(...items.map((item) => parseFeedDate(item.pubDate).getTime()));
+  return `${prefix} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · latest ${relativeTime(new Date(newest).toISOString())}`;
+}
+function refreshNewsTimes() {
+  document.querySelectorAll('#news-list .headline, #breaking-list .headline').forEach((node) => {
+    if (node.timeEl && node.pubDate) node.timeEl.textContent = relativeTime(node.pubDate);
+  });
+}
 function renderMarketNews(entries) {
   const items = entries.map((entry) => makeNewsItem(entry.item));
   $feeds('#news-list').replaceChildren(...items);
@@ -178,7 +213,7 @@ function restoreMarketNews() {
   const entries = cached.map((entry) => ({
     item: cachedNewsItem(entry?.item),
     symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 10) : []
-  })).filter((entry) => entry.item && entry.symbols.length)
+  })).filter((entry) => entry.item && entry.symbols.length && isRecentStory(entry.item))
     .sort((a, b) => parseFeedDate(b.item.pubDate) - parseFeedDate(a.item.pubDate)).slice(0, NEWS_LIMIT);
   if (!entries.length) return;
   renderMarketNews(entries);
@@ -199,12 +234,12 @@ async function loadNews() {
     const items = await fetchFeed(newsFeedUrl(symbols));
     if (request !== newsRequest) return;
     const matched = items.map((item) => ({ item, symbols: matchSymbols(textOnly(item.title), symbols), time: parseFeedDate(item.pubDate).getTime() }))
-      .filter((entry) => entry.symbols.length && Number.isFinite(entry.time) && entry.time <= Date.now() + 60000)
+      .filter((entry) => entry.symbols.length && Number.isFinite(entry.time) && entry.time <= Date.now() + 60000 && isRecentStory(entry.item))
       .sort((a, b) => b.time - a.time).slice(0, NEWS_LIMIT);
     if (matched.length) {
       renderMarketNews(matched);
       feedCache.write('wickbreaker-market-news-v1', matched.map((entry) => ({ item: cachedNewsItem(entry.item), symbols: entry.symbols })));
-      $feeds('#news-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      $feeds('#news-updated').textContent = stampNews(matched.map((entry) => entry.item), 'Checked');
     } else if (!list.querySelector('.headline')) {
       $feeds('#news-updated').textContent = 'No matching headlines';
     }
@@ -274,5 +309,20 @@ async function loadBreaking() {
 restoreMarketNews();
 restoreBreaking();
 loadBreaking();
-setInterval(loadNews, 120000);
+setInterval(loadNews, 60000);
 setInterval(loadBreaking, 30000);
+setInterval(refreshNewsTimes, 30000);
+// Mobile browsers freeze timers in background tabs: refresh as soon as the tab is visible again.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  refreshNewsTimes();
+  loadBreaking();
+  loadNews();
+});
+// Another tab saved newer headlines: show them without waiting for this tab's next poll.
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'wickbreaker-market-news-v1') restoreMarketNews();
+    if (event.key === 'wickbreaker-breaking-v1') restoreBreaking();
+  });
+}

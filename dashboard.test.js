@@ -10,10 +10,11 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=9"/);
-  assert.match(html, /src="feed-cache\.js\?v=1"/);
-  assert.match(html, /src="feeds\.js\?v=14"/);
-  assert.match(html, /src="liquidations\.js\?v=8"/);
+  assert.match(html, /src="hyperliquid\.js\?v=10"/);
+  assert.match(html, /src="key-levels\.js\?v=1"/);
+  assert.match(html, /src="feed-cache\.js\?v=2"/);
+  assert.match(html, /src="feeds\.js\?v=15"/);
+  assert.match(html, /src="liquidations\.js\?v=9"/);
   assert.match(html, /Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins\./);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
@@ -72,6 +73,7 @@ test('combines completed one-minute candles and makes partial results explicit',
     AbortSignal, URL, console, setInterval(callback) { intervals.push(callback); },
     onTopAssets(symbols) { topCalls.push(symbols); }
   });
+  vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
   await new Promise(setImmediate);
   assert.match(element('#ticker-rows').innerHTML, /BTC/);
@@ -139,7 +141,7 @@ test('news is filtered to top markets and breaking stories use fresh unique item
     old: [{ title: 'Old story', pubDate: stamp(now - 7200000), link: 'https://decrypt.co/2' }]
   };
   const context = vm.createContext({
-    document: { querySelector: element, querySelectorAll: () => [], createElement: () => ({ append() {}, set className(v) {}, set textContent(v) {}, set innerHTML(v) { this.html = v; }, get content() { return { textContent: this.html }; } }) },
+    document: { addEventListener() {}, querySelector: element, querySelectorAll: () => [], createElement: () => ({ append() {}, set className(v) {}, set textContent(v) {}, set innerHTML(v) { this.html = v; }, get content() { return { textContent: this.html }; } }) },
     fetch: async url => {
       const feed = decodeURIComponent(url.split('rss_url=')[1]);
       const data = feed.includes('decrypt') ? [...items.fresh, ...items.old] : feed.includes('cointelegraph') ? items.fresh : feed.includes('coindesk') ? null : items.google;
@@ -191,7 +193,7 @@ test('news places a safe source link inline with the headline', () => {
     };
   }
   const context = vm.createContext({
-    document: { querySelector: () => node('div'), createElement: node },
+    document: { addEventListener() {}, querySelector: () => node('div'), createElement: node },
     feedCache: { read: () => null, write() {} },
     fetch: () => new Promise(() => {}), AbortSignal, URL, Intl, console, setInterval() {}
   });
@@ -233,7 +235,7 @@ test('news shows only the newest breaking tag and keeps four latest market stori
     title: `Bitcoin story ${age}`, pubDate: new Date(now - age * 60000).toISOString()
   }));
   const context = vm.createContext({
-    document: { querySelector: element, createElement: node },
+    document: { addEventListener() {}, querySelector: element, createElement: node },
     fetch: async (url) => url.includes('rss2json')
       ? { ok: true, json: async () => ({ status: 'ok', items: stories }) }
       : { ok: false, status: 500 },
@@ -272,7 +274,7 @@ test('news restores saved stories immediately and retains newer cached stories t
       set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
     });
     const context = vm.createContext({
-      document: { querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), createElement: node },
+      document: { addEventListener() {}, querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), createElement: node },
       localStorage, AbortSignal, URL, Intl, console, setInterval() {},
       fetch: async (url) => {
         if (mode === 'offline' || (mode === 'partial' && !url.includes('decrypt'))) return { ok: false, status: 429 };
@@ -322,7 +324,7 @@ test('one random referral promotion shares the dashboard headline styling', () =
   const script = fs.readFileSync(require.resolve('./promotions.js'), 'utf8');
   for (let selected = 0; selected < links.length; selected++) {
     const promotions = links.map(() => ({ hidden: false }));
-    vm.runInNewContext(script, { document: { querySelectorAll: () => promotions }, Math: { random: () => (selected + 0.5) / links.length, floor: Math.floor } });
+    vm.runInNewContext(script, { document: { addEventListener() {}, querySelectorAll: () => promotions }, Math: { random: () => (selected + 0.5) / links.length, floor: Math.floor } });
     assert.deepEqual(promotions.map((item) => item.hidden), promotions.map((_, index) => index !== selected));
   }
 });
@@ -355,7 +357,7 @@ test('market news shows referral fallback until headlines are available', async 
   element('#news-list').children = [placeholder];
   let mode = 'offline';
   const context = vm.createContext({
-    document: { querySelector: element, createElement: node },
+    document: { addEventListener() {}, querySelector: element, createElement: node },
     fetch: async () => mode === 'offline' ? { ok: false, status: 429 } : {
       ok: true, json: async () => ({ status: 'ok', items: mode === 'match'
         ? [{ title: 'Bitcoin rises', pubDate: new Date().toISOString(), link: 'https://news.google.com/story' }] : [] })
@@ -402,7 +404,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   }
   const now = Date.now();
   const context = vm.createContext({
-    document: { querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => buttons, createElement: node },
+    document: { addEventListener() {}, querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => buttons, createElement: node },
     WebSocket: FakeSocket, AbortSignal, URL, Intl, console, setInterval() {}, setTimeout() {}, clearInterval() {},
     fetch: async (url) => {
       if (url.includes('bybit')) return { ok: true, json: async () => ({ retCode: 0, result: { list: [
@@ -412,6 +414,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   });
   vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
 
@@ -432,28 +435,28 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.equal(list.children.length, 2, 'sub-$10k and duplicate events are dropped');
   const line = (row) => row.children[0].children;
   assert.equal(line(list.children[0])[0], '🔴 #TSLA Liquidated Long: $15K at ');
-  assert.equal(line(list.children[0])[1].textContent, '$300.00');
+  assert.equal(line(list.children[0])[1].textContent, '$300');
   assert.equal(line(list.children[0])[1].className, 'liq-price');
   assert.match(list.children[0].className, /long/);
   assert.equal(line(list.children[0])[2], ' on ');
   assert.equal(line(list.children[0])[3].textContent, 'BitGet');
   assert.match(line(list.children[0])[3].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
   assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at ');
-  assert.equal(line(list.children[1])[1].textContent, '$2,500.00');
+  assert.equal(line(list.children[1])[1].textContent, '$2,500');
   assert.match(list.children[1].className, /short/);
   assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · 2 seen · Bitget LIVE · 2 seen/);
   buttons[1].handler();
   assert.equal(list.children.length, 1, 'exchange filter applies');
   assert.equal(line(list.children[0]).length, 1);
   assert.equal(line(list.children[0])[0].children[0], '🟢 #ETH Liquidated Short: $25K at ');
-  assert.equal(line(list.children[0])[0].children[1].textContent, '$2,500.00');
+  assert.equal(line(list.children[0])[0].children[1].textContent, '$2,500');
   assert.equal(line(list.children[0])[0].children[1].className, 'liq-price');
   assert.match(line(list.children[0])[0].href, /^https:\/\/www\.bybit\.com\//);
   assert.equal(buttons[1].attributes['aria-pressed'], 'true');
   const imminent = context.liqRow({ exchange: 'Bybit', symbol: 'ETHUSDT', coin: 'ETH', side: 'SHORT', price: 2500,
     notional: 25000, time: now, imminent: true, distance: 0.1, liquidationPrice: 2499 }, false);
   assert.match(imminent.className, /short/);
-  assert.equal(imminent.children[0].children[0].children[1].textContent, '$2,499.00');
+  assert.equal(imminent.children[0].children[0].children[1].textContent, '$2,499');
   assert.equal(imminent.children[0].children[0].children[1].className, 'liq-price');
   assert.equal(imminent.children[0].children[0].children[2], ')');
 });
@@ -465,7 +468,7 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
     const elements = new Map(), buttons = ['all', 'Hyperliquid', 'Bybit', 'Bitget'].map((exchange) => ({ dataset: { exchange }, classList: { toggle() {} }, setAttribute() {}, addEventListener(_, fn) { this.handler = fn; } }));
     const node = () => ({ className: '', children: [], classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; } });
     const context = vm.createContext({
-      document: { querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => buttons, createElement: node },
+      document: { addEventListener() {}, querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => buttons, createElement: node },
       localStorage, URL, Intl, AbortSignal, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
       WebSocket: class { addEventListener() {} }, fetch: async () => { throw new Error('offline'); }
     });
@@ -519,12 +522,13 @@ test('bybit retries a rejected batch per symbol and falls back to a built-in lis
     send(message) { sent.push([this.url, JSON.parse(message)]); }
   }
   const context = vm.createContext({
-    document: { querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => [], createElement: node },
+    document: { addEventListener() {}, querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => [], createElement: node },
     WebSocket: FakeSocket, AbortSignal, URL, Intl, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
     fetch: async () => { throw new Error('blocked'); }
   });
   vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
   const bybit = sockets.find((socket) => socket.url.includes('bybit'));
@@ -543,12 +547,13 @@ test('bybit retries a rejected batch per symbol and falls back to a built-in lis
 test('imminent liquidations alert within 0.5% of the live price', async () => {
   const noop = () => ({ textContent: '', classList: { toggle() {} }, append() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {} });
   const context = vm.createContext({
-    document: { querySelector: noop, querySelectorAll: () => [], createElement: noop },
+    document: { addEventListener() {}, querySelector: noop, querySelectorAll: () => [], createElement: noop },
     WebSocket: class { addEventListener() {} send() {} }, AbortSignal, URL, Intl, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
     fetch: async () => { throw new Error('offline'); }
   });
   vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
   const asked = [], alerts = [];
   const pos = (coin, szi, liquidationPx) => ({ position: { coin, szi: String(szi), liquidationPx: String(liquidationPx) } });
@@ -579,7 +584,7 @@ test('hyperliquid liquidations split into small fills are summed and reported on
   const user = '0x' + 'a'.repeat(40), maker = '0x' + 'b'.repeat(40), now = Date.now();
   const fills = [1, 2, 3, 4].map((tid) => ({ coin: 'META', tid, side: 'A', px: '640', sz: '20', time: now, liquidation: { liquidatedUser: user } }));
   const context = vm.createContext({
-    document: { querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => [], createElement: node },
+    document: { addEventListener() {}, querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => [], createElement: node },
     WebSocket: FakeSocket, AbortSignal, URL, Intl, console: { warn() {} }, setTimeout() {}, clearInterval() {},
     setInterval: (callback) => timers.push(callback),
     fetch: async (url, options) => {
@@ -592,6 +597,7 @@ test('hyperliquid liquidations split into small fills are summed and reported on
   });
   vm.runInContext(fs.readFileSync(require.resolve('./feed-cache.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
   const hl = sockets.find((socket) => socket.url.includes('hyperliquid'));
@@ -602,6 +608,69 @@ test('hyperliquid liquidations split into small fills are summed and reported on
   for (let i = 0; i < 5; i++) { timers.forEach((callback) => callback()); await new Promise(setImmediate); }
   assert.equal(rows.length, 1, 'one aggregated liquidation row');
   assert.equal(rows[0].children[0].children[0], '🔴 #META Liquidated Long: $51.2K at ');
-  assert.equal(rows[0].children[0].children[1].textContent, '$640.00');
+  assert.equal(rows[0].children[0].children[1].textContent, '$640');
   assert.equal(rows[0].children[0].children[2], ' on ');
+});
+
+function liquidationContext(extra = {}) {
+  const noop = () => ({ textContent: '', classList: { toggle() {} }, append() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {} });
+  const context = vm.createContext({
+    document: { addEventListener() {}, querySelector: noop, querySelectorAll: () => [], createElement: noop },
+    WebSocket: class { addEventListener() {} send() {} close() {} }, AbortSignal, URL, Intl, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
+    fetch: async () => { throw new Error('offline'); }, ...extra
+  });
+  for (const file of ['./feed-cache.js', './arcade/events.js', './key-levels.js', './liquidations.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
+  return context;
+}
+
+test('liquidation rate labels a single hot ticker, the whole market, or low volatility', () => {
+  const context = liquidationContext();
+  const now = Date.now();
+  const log = (coin, count, notional, ago = 1000) => Array.from({ length: count }, () => ({ exchange: 'Bybit', coin, notional, time: now - ago }));
+  const run = (entries, exchange = 'all') => JSON.parse(vm.runInContext(`JSON.stringify(liqVolatility(${JSON.stringify(entries)}, ${now}, '${exchange}'))`, context));
+  assert.equal(run(log('BTC', 2, 20000)).level, 'LOW');
+  assert.equal(run(log('BTC', 3, 20000, 10 * 60000)).level, 'LOW', 'old liquidations are ignored');
+  assert.deepEqual([run(log('XAU', 5, 20000)).level, run(log('XAU', 5, 20000)).coin], ['HIGH', 'XAU']);
+  const broad = [...log('BTC', 5, 100000), ...log('ETH', 4, 100000), ...log('SOL', 4, 100000)];
+  assert.deepEqual([run(broad).level, run(broad).coin], ['HIGH', null], 'no single ticker dominates a market-wide spike');
+  assert.equal(run(broad, 'Bitget').level, 'LOW', 'the exchange filter narrows the sample');
+});
+
+test('liquidation alerts name the key level they hit, without cents', async () => {
+  const day = 86400000, today = Math.floor(Date.now() / day) * day;
+  const candles = [{ t: today - day, o: 47500, h: 48200, l: 46800 }, { t: today, o: 47400, h: 47900, l: 47157.4 }];
+  const context = liquidationContext({ fetch: async () => ({ ok: true, json: async () => candles.map((c) => ({ ...c, t: String(c.t) })) }) });
+  vm.runInContext(`addLiquidation({ exchange: 'Hyperliquid', symbol: 'BTC', coin: 'BTC', side: 'LONG', price: 47176.4, notional: 64690, time: Date.now() })`, context);
+  await new Promise((resolve) => setImmediate(resolve));
+  const row = vm.runInContext('liqState.rows[0]', context);
+  assert.match(row.keyLevel, /^Key Levels?: .*Low at \$47,157$/);
+  assert.equal(vm.runInContext('liqPrice(47176.4)', context), '$47,176');
+});
+
+test('key levels cluster levels sharing a price and ignore distant ones', () => {
+  const { computeKeyLevels, matchKeyLevels } = require('./key-levels.js');
+  const day = 86400000, wednesday = Date.UTC(2026, 0, 7), monday = wednesday - 2 * day;
+  const levels = computeKeyLevels([
+    { t: monday, o: 100, h: 110, l: 95 }, { t: monday + day, o: 102, h: 108, l: 99 }, { t: wednesday, o: 101, h: 105, l: 95 }
+  ], wednesday + 3600000);
+  const get = (scope, kind) => levels.find((level) => level.scope === scope && level.kind === kind)?.value;
+  assert.deepEqual([get('Daily', 'Low'), get('Weekly', 'Low'), get('Weekly', 'High'), get('Weekly', 'Open'), get('Previous Day', 'High')], [95, 95, 110, 100, 108]);
+  assert.equal(get('Weekend', 'High'), undefined, 'an incomplete weekend is not reported');
+  assert.equal(matchKeyLevels(95.05, levels).text, 'Key Levels: Daily/Weekly Low at $95.00');
+  assert.equal(matchKeyLevels(104, levels), null);
+});
+
+test('promotion rotates to a different referral every 3-5 minutes', () => {
+  const promotions = Array.from({ length: 6 }, () => ({ hidden: false })), timers = [];
+  vm.runInNewContext(fs.readFileSync(require.resolve('./promotions.js'), 'utf8'), {
+    document: { querySelectorAll: () => promotions }, Math, setTimeout: (callback, delay) => timers.push({ callback, delay })
+  });
+  const shown = () => promotions.findIndex((item) => !item.hidden);
+  for (let i = 0; i < 20; i++) {
+    const before = shown(), { callback, delay } = timers.pop();
+    assert.ok(delay >= 180000 && delay <= 300000);
+    callback();
+    assert.notEqual(shown(), before);
+    assert.equal(promotions.filter((item) => !item.hidden).length, 1);
+  }
 });
