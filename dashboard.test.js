@@ -10,11 +10,14 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=11"/);
-  assert.match(html, /src="key-levels\.js\?v=2"/);
+  assert.match(html, /src="hyperliquid\.js\?v=12"/);
+  assert.match(html, /src="key-levels\.js\?v=3"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=16"/);
-  assert.match(html, /src="liquidations\.js\?v=10"/);
+  assert.match(html, /src="feeds\.js\?v=17"/);
+  assert.match(html, /src="liquidations\.js\?v=11"/);
+  assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
+  assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
+  assert.doesNotMatch(html, /BREAKING · LATEST FIRST/);
   assert.match(html, /Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins\./);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
@@ -499,20 +502,29 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   assert.equal(link.href, 'https://app.hyperliquid.xyz/join/CR2140');
   for (let i = 0; i < 12; i++) first.context.addLiquidation({ ...event, symbol: `COIN${i}`, coin: `COIN${i}`, time: now - 100 + i });
   const latest = first.elements.get('#liquidation-list');
-  assert.equal(latest.children.length, 14);
+  assert.equal(latest.children.length, 10);
   assert.match(latest.children[0].children[0].children[0], /COIN11/);
-  assert.match(latest.children[11].children[0].children[0], /COIN0/);
+  assert.match(latest.children[9].children[0].children[0], /COIN2/);
   assert.match(latest.children[0].className, /new-item/);
   const highlighted = latest.children[0];
   first.context.liqRender();
   assert.equal(latest.children[0], highlighted, 'status redraws preserve the in-progress animation');
   const cappedRestore = launch();
-  assert.equal(cappedRestore.elements.get('#liquidation-list').children.length, 13);
+  assert.equal(cappedRestore.elements.get('#liquidation-list').children.length, 10);
   assert.ok(cappedRestore.elements.get('#liquidation-list').children.every((row) => !row.className.includes('new-item')));
   restored.context.addLiquidation({ ...event, symbol: 'ETH', coin: 'ETH', time: now });
   const merged = launch().elements.get('#liquidation-list');
-  assert.equal(merged.children.length, 14, 'a stale tab does not overwrite newer events saved by another tab');
+  assert.equal(merged.children.length, 10, 'a stale tab does not overwrite newer events saved by another tab');
   assert.match(merged.children[0].children[0].children[0], /ETH/);
+  for (const [exchange, symbol] of [['Bybit', 'BTCUSDT'], ['Bitget', 'SOLUSDT']]) {
+    first.context.addLiquidation({ ...event, exchange, symbol, coin: symbol.slice(0, -4), time: now - 2000 });
+  }
+  const separate = launch();
+  assert.equal(separate.elements.get('#liquidation-list').children.length, 10, 'all tab shows only ten');
+  for (const index of [1, 2, 3]) {
+    separate.buttons[index].handler();
+    assert.equal(separate.elements.get('#liquidation-list').children.length, index === 1 ? 10 : 1, 'each exchange retains its own recent events');
+  }
 });
 
 test('feed cache handles corrupt data and unavailable storage without blocking feeds', () => {
@@ -647,16 +659,26 @@ test('liquidation rate labels a single hot ticker, the whole market, or low vola
   assert.equal(run(broad, 'Bitget').level, 'LOW', 'the exchange filter narrows the sample');
 });
 
-test('mobile resume reconnects feeds after a long background suspension', () => {
+test('mobile resume defers reconnection and cancels it when hidden again', () => {
   const handlers = {}, document = { visibilityState: 'visible', addEventListener(name, fn) { handlers[name] = fn; },
     querySelector: () => ({ textContent: '', replaceChildren() {} }), querySelectorAll: () => [], createElement: () => ({}) };
-  const context = liquidationContext({ document });
+  const timers = new Map();
+  let nextTimer = 0;
+  const context = liquidationContext({ document, setTimeout: (fn, delay) => { if (delay === 250) timers.set(++nextTimer, fn); return nextTimer; }, clearTimeout: (id) => timers.delete(id) });
   vm.runInContext('liqReconnectors.length = 0; var reconnects = 0; liqReconnectors.push({ expectsTraffic: true, silentMs: () => 0, reconnect: () => reconnects++ })', context);
   document.visibilityState = 'hidden';
   handlers.visibilitychange();
   vm.runInContext('liqHiddenAt = Date.now() - 16000', context);
   document.visibilityState = 'visible';
   handlers.visibilitychange();
+  assert.equal(vm.runInContext('reconnects', context), 0);
+  document.visibilityState = 'hidden';
+  handlers.visibilitychange();
+  assert.equal(timers.size, 0);
+  vm.runInContext('liqHiddenAt = Date.now() - 16000', context);
+  document.visibilityState = 'visible';
+  handlers.visibilitychange();
+  [...timers.values()][0]();
   assert.equal(vm.runInContext('reconnects', context), 1);
 });
 
@@ -682,7 +704,8 @@ test('key levels cluster levels sharing a price and ignore distant ones', () => 
   assert.equal(get('Weekend', 'High'), undefined, 'an incomplete weekend is not reported');
   assert.equal(matchKeyLevels(95.05, levels).text, 'Key Levels: Daily/Weekly Low at $95.00');
   assert.equal(matchKeyLevels(104, levels), null);
-  assert.match(matchKeyLevels(111, extendKeyLevels(levels, 111)).text, /^New Key Levels: Daily\/Weekly High at \$111$/);
+  assert.equal(matchKeyLevels(111, extendKeyLevels(levels, 111)).text, 'Key Levels: New Daily/New Weekly High at $111');
+  assert.equal(matchKeyLevels(106, extendKeyLevels(levels, 106)).text, 'Key Level: New Daily High at $106');
   assert.equal(extendKeyLevels(levels, 110).find((level) => level.scope === 'Weekly' && level.kind === 'High').isNew, undefined);
 });
 

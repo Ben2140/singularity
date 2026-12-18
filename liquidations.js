@@ -1,7 +1,7 @@
 'use strict';
 
 const LIQ_MIN_NOTIONAL = 10000;
-const LIQ_LIMIT = 100;
+const LIQ_LIMIT = 10;
 const LIQ_HL_MARKETS = 100;
 const LIQ_AGG_MS = 5000;
 const LIQ_BYBIT_SYMBOLS = 150;
@@ -83,7 +83,7 @@ function liqVolatilityText() {
 }
 function liqRender(newKey) {
   liqDom('#liq-volatility').textContent = liqVolatilityText();
-  const visible = liqState.rows.filter((row) => liqState.filter === 'all' || row.exchange === liqState.filter);
+  const visible = liqState.rows.filter((row) => liqState.filter === 'all' || row.exchange === liqState.filter).slice(0, LIQ_LIMIT);
   const list = liqDom('#liquidation-list');
   const keys = JSON.stringify([liqState.filter, ...visible.map((row) => [liqKey(row), row.keyLevel || ''])]);
   if (keys !== renderedLiqKeys && !visible.length) {
@@ -156,6 +156,13 @@ function liqRow(row, isNew) {
 function liqKey(event) {
   return event.imminent ? `imminent:${event.user}:${event.symbol}:${Math.floor(event.time / 300000)}` : `${event.exchange}:${event.symbol}:${event.side}:${event.price}:${Math.round(event.notional)}:${event.time}`;
 }
+function liqLimitRows(rows) {
+  const counts = {};
+  return rows.sort((a, b) => b.time - a.time).filter((row) => {
+    counts[row.exchange] = (counts[row.exchange] || 0) + 1;
+    return counts[row.exchange] <= LIQ_LIMIT;
+  });
+}
 function addLiquidation(event) {
   if (!event || !(event.notional >= LIQ_MIN_NOTIONAL) || Date.now() - event.time > 5 * 60000) return;
   liqSyncFromCache();
@@ -164,8 +171,7 @@ function addLiquidation(event) {
   liqState.seen.add(key);
   if (liqState.seen.size > 2000) liqState.seen.delete(liqState.seen.values().next().value);
   liqState.rows.push(event);
-  liqState.rows.sort((a, b) => b.time - a.time);
-  liqState.rows.length = Math.min(liqState.rows.length, LIQ_LIMIT);
+  liqState.rows = liqLimitRows(liqState.rows);
   if (!event.imminent) {
     liqLog.push({ exchange: event.exchange, coin: event.coin, notional: event.notional, time: Date.now() });
     while (liqLog.length && Date.now() - liqLog[0].time > LIQ_VOL_WINDOW_MS) liqLog.shift();
@@ -180,7 +186,7 @@ function liqPersist() {
     const previous = rows.get(liqKey(row));
     rows.set(liqKey(row), { ...previous, ...row, keyLevel: row.keyLevel || previous?.keyLevel });
   }
-  feedCache.write('wickbreaker-liquidations-v1', [...rows.values()].sort((a, b) => b.time - a.time).slice(0, LIQ_LIMIT).map(({ exchange, symbol, coin, side, price, notional, time, keyLevel }) =>
+  feedCache.write('wickbreaker-liquidations-v1', liqLimitRows([...rows.values()]).map(({ exchange, symbol, coin, side, price, notional, time, keyLevel }) =>
     ({ exchange, symbol, coin, side, price, notional, time, ...(keyLevel ? { keyLevel } : {}) })));
 }
 // Looks up the market's daily/weekly levels and annotates the alert when the liquidation price lands on one.
@@ -202,6 +208,7 @@ function liqSetStatus(name, value) {
 // Reconnecting WebSocket with exponential backoff; `onOpen` runs on every open. A watchdog and `liqReconnectAll`
 // replace sockets that a backgrounded mobile tab left open but silent.
 const liqReconnectors = [];
+let liqSuspended = false;
 function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 20000, isPong, onError }) {
   let retries = 0, current = 0, timer, retryTimer, socket, lastMessage = Date.now();
   function connect() {
@@ -231,7 +238,7 @@ function liqSocket(name, { url, onOpen, onMessage, heartbeat, heartbeatMs = 2000
       if (heartbeat) timer = setInterval(() => { if (mine.readyState === 1) mine.send(heartbeat); }, heartbeatMs);
     });
     mine.addEventListener('message', (message) => {
-      if (id !== current) return;
+      if (id !== current || liqSuspended || document.visibilityState === 'hidden') return;
       lastMessage = Date.now();
       if (isPong?.(message.data)) return;
       let payload;
@@ -284,9 +291,19 @@ async function discoverHyperliquidMarkets() {
 // Samples accounts behind large trades and alerts when a position nears its liquidation price. A partial, estimated view.
 function createImminentScanner({ fetchState, onAlert, now = Date.now }) {
   const MAX_QUEUE = 100, FRESH_MS = 60000, COOLDOWN_MS = 300000;
-  const queue = new Map(), snapshots = new Map(), marks = new Map(), alerted = new Map();
+  const queue = new Map(), snapshots = new Map(), marks = new Map(), alerted = new Map(), positionsByCoin = new Map();
   let busy = false;
   const dexOf = (coin) => (String(coin).includes(':') ? String(coin).split(':')[0] : '');
+  function removeSnapshot(key) {
+    const snapshot = snapshots.get(key);
+    if (!snapshot) return;
+    for (const position of snapshot.positions) {
+      const keys = positionsByCoin.get(position.coin);
+      keys?.delete(key);
+      if (!keys?.size) positionsByCoin.delete(position.coin);
+    }
+    snapshots.delete(key);
+  }
   function addUser(user, coin, notional = 0) {
     if (!user) return;
     const key = `${user}|${dexOf(coin)}`;
@@ -316,7 +333,7 @@ function createImminentScanner({ fetchState, onAlert, now = Date.now }) {
   function setMark(coin, price) {
     if (!(price > 0)) return;
     marks.set(coin, { price, time: now() });
-    for (const key of snapshots.keys()) if (dexOf(coin) === key.split('|')[1]) check(key);
+    for (const key of positionsByCoin.get(coin) || []) check(key);
   }
   async function tick() {
     if (busy || !queue.size) return;
@@ -328,8 +345,13 @@ function createImminentScanner({ fetchState, onAlert, now = Date.now }) {
       const state = await fetchState(user, dex);
       const positions = (state?.assetPositions || []).map((item) => item.position).filter((position) => position && liqNumber(position.liquidationPx) > 0 && liqNumber(position.szi) !== 0)
         .map((position) => ({ coin: position.coin, size: liqNumber(position.szi), liquidationPx: liqNumber(position.liquidationPx) }));
+      removeSnapshot(key);
       snapshots.set(key, { user, positions, time: now() });
-      if (snapshots.size > 300) snapshots.delete(snapshots.keys().next().value);
+      for (const position of positions) {
+        if (!positionsByCoin.has(position.coin)) positionsByCoin.set(position.coin, new Set());
+        positionsByCoin.get(position.coin).add(key);
+      }
+      if (snapshots.size > 300) removeSnapshot(snapshots.keys().next().value);
       check(key);
     } catch (error) { console.warn('Imminent liquidation scan failed', error); } finally { busy = false; }
   }
@@ -369,12 +391,12 @@ async function startHyperliquid() {
     }
   });
   classifier.reset();
-  setInterval(() => classifier.tick(), 500);
+  setInterval(() => { if (!liqSuspended && document.visibilityState !== 'hidden') classifier.tick(); }, 500);
   const scanner = createImminentScanner({
     fetchState: (user, dex) => liqHyperliquidInfo(dex ? { type: 'clearinghouseState', user, dex } : { type: 'clearinghouseState', user }),
     onAlert: (alert) => addLiquidation({ ...alert, exchange: 'Hyperliquid', imminent: true })
   });
-  setInterval(() => scanner.tick(), 1000);
+  setInterval(() => { if (!liqSuspended && document.visibilityState !== 'hidden') scanner.tick(); }, 1000);
   const seenTrades = new Set(), pending = new Map();
   // Sums a taker's small trades in a market over a short window so split liquidations reach the classifier.
   function submitTrade(trade) {
@@ -484,11 +506,11 @@ function startBitget() {
 
 function liqCachedRows(raw) {
   if (!Array.isArray(raw)) return [];
-  return raw.filter((row) => row && Object.hasOwn(LIQ_EXCHANGES, row.exchange)
+  return liqLimitRows(raw.filter((row) => row && Object.hasOwn(LIQ_EXCHANGES, row.exchange)
     && typeof row.symbol === 'string' && typeof row.coin === 'string' && ['LONG', 'SHORT'].includes(row.side)
     && Number.isFinite(row.price) && row.price > 0 && Number.isFinite(row.notional) && row.notional >= LIQ_MIN_NOTIONAL
-    && Number.isFinite(row.time) && row.time > 0 && row.time <= Date.now() + 60000 && !row.imminent)
-    .sort((a, b) => b.time - a.time).slice(0, LIQ_LIMIT).map((row) => ({ ...row, keyLevel: typeof row.keyLevel === 'string' ? row.keyLevel.slice(0, 200) : undefined, cached: true }));
+    && Number.isFinite(row.time) && row.time > 0 && row.time <= Date.now() + 60000 && !row.imminent))
+    .map((row) => ({ ...row, keyLevel: typeof row.keyLevel === 'string' ? row.keyLevel.slice(0, 200).replace(/^New Key Level(s?): /, 'Key Level$1: New ') : undefined, cached: true }));
 }
 liqState.rows = liqCachedRows(feedCache.read('wickbreaker-liquidations-v1'));
 liqState.rows.forEach((row) => liqState.seen.add(liqKey(row)));
@@ -506,8 +528,7 @@ function liqSyncFromCache() {
     changed = true;
   }
   if (!changed) return;
-  liqState.rows.sort((a, b) => b.time - a.time);
-  liqState.rows.length = Math.min(liqState.rows.length, LIQ_LIMIT);
+  liqState.rows = liqLimitRows(liqState.rows);
   liqRender();
 }
 if (typeof window !== 'undefined' && window.addEventListener) {
@@ -515,14 +536,21 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 }
 // Returning to a backgrounded tab (common on mobile): replace silent sockets and pull anything another tab saved.
 let liqHiddenAt = 0;
+let liqResumeTimer;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') { liqHiddenAt = Date.now(); return; }
-  liqReconnectAll(liqHiddenAt && Date.now() - liqHiddenAt > 15000 ? -1 : 15000);
+  clearTimeout(liqResumeTimer);
+  if (document.visibilityState !== 'visible') { liqSuspended = true; liqHiddenAt = Date.now(); return; }
+  const maxSilentMs = liqHiddenAt && Date.now() - liqHiddenAt > 15000 ? -1 : 15000;
   liqHiddenAt = 0;
-  liqSyncFromCache();
+  liqResumeTimer = setTimeout(() => {
+    if (document.visibilityState !== 'visible') return;
+    liqReconnectAll(maxSilentMs);
+    liqSuspended = false;
+    liqSyncFromCache();
+  }, 250);
 });
-setInterval(() => liqReconnectAll(60000), 15000);
-setInterval(() => liqRender(), 10000);
+setInterval(() => { if (document.visibilityState !== 'hidden') liqReconnectAll(60000); }, 15000);
+setInterval(() => { if (document.visibilityState !== 'hidden') liqRender(); }, 10000);
 document.querySelectorAll('.liq-filter').forEach((button) => button.addEventListener('click', () => {
   liqState.filter = button.dataset.exchange;
   document.querySelectorAll('.liq-filter').forEach((item) => {

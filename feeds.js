@@ -334,15 +334,19 @@ async function loadBreaking() {
 restoreMarketNews();
 restoreBreaking();
 loadBreaking();
-setInterval(loadNews, 60000);
-setInterval(loadBreaking, 30000);
-setInterval(refreshNewsTimes, 30000);
-// Mobile browsers freeze timers in background tabs: refresh as soon as the tab is visible again.
+setInterval(() => { if (document.visibilityState !== 'hidden') loadNews(); }, 60000);
+setInterval(() => { if (document.visibilityState !== 'hidden') loadBreaking(); }, 30000);
+setInterval(() => { if (document.visibilityState !== 'hidden') refreshNewsTimes(); }, 30000);
+let newsResumeTimer;
 document.addEventListener('visibilitychange', () => {
+  clearTimeout(newsResumeTimer);
   if (document.visibilityState !== 'visible') return;
-  refreshNewsTimes();
-  loadBreaking();
-  loadNews();
+  newsResumeTimer = setTimeout(() => {
+    if (document.visibilityState !== 'visible') return;
+    refreshNewsTimes();
+    loadBreaking();
+    loadNews();
+  }, 1000);
 });
 // Another tab saved newer headlines: show them without waiting for this tab's next poll.
 if (typeof window !== 'undefined' && window.addEventListener) {

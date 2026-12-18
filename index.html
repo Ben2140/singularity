@@ -13,11 +13,11 @@
   <link rel="stylesheet" href="dashboard-intro.css?v=3">
   <script src="promotions.js?v=2" defer></script>
   <script src="feed-cache.js?v=2" defer></script>
-  <script src="key-levels.js?v=2" defer></script>
-  <script src="hyperliquid.js?v=11" defer></script>
-  <script src="feeds.js?v=16" defer></script>
+  <script src="key-levels.js?v=3" defer></script>
+  <script src="hyperliquid.js?v=12" defer></script>
+  <script src="feeds.js?v=17" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
-  <script src="liquidations.js?v=10" defer></script>
+  <script src="liquidations.js?v=11" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -65,13 +65,29 @@
           <p class="panel-footnote" id="market-status" role="status" hidden>Connecting to Hyperliquid…</p>
         </section>
 
+        <section class="panel liquidation-panel" aria-labelledby="liquidations-title">
+          <header class="panel-header">
+            <div><p class="panel-kicker"><span>02</span> THE SQUEEZE</p><h2 id="liquidations-title">Liquidations <span>↗</span></h2></div>
+            <div class="badge social-badge"><span id="flow-state">CONNECTING</span></div>
+          </header>
+          <div class="social-filters" role="group" aria-label="Filter liquidations by exchange">
+            <button type="button" class="liq-filter active" data-exchange="all" aria-pressed="true">ALL</button>
+            <button type="button" class="liq-filter" data-exchange="Hyperliquid" aria-pressed="false">HYPERLIQUID</button>
+            <button type="button" class="liq-filter" data-exchange="Bybit" aria-pressed="false">BYBIT</button>
+            <button type="button" class="liq-filter" data-exchange="Bitget" aria-pressed="false">BITGET</button>
+          </div>
+          <div class="feed-heading"><span id="liq-volatility">LOW VOLATILITY</span></div>
+          <div class="feed-list" id="liquidation-list" aria-live="polite"><p class="live-empty">Connecting to liquidation feeds…</p></div>
+          <p class="panel-footnote" id="liquidation-status" role="status" hidden>Connecting…</p>
+        </section>
+
         <section class="panel news-panel" aria-labelledby="news-title">
           <header class="panel-header">
-            <div><p class="panel-kicker"><span>02</span> IN THE LOOP</p><h2 id="news-title">News <span>↗</span></h2></div>
+            <div><p class="panel-kicker"><span>03</span> IN THE LOOP</p><h2 id="news-title">News <span>↗</span></h2></div>
             <span class="count"><b id="news-count">00</b> STORIES</span>
           </header>
           <p class="panel-description">Breaking stories, events plus headlines for the top markets.</p>
-          <div class="feed-heading"><span>BREAKING · LATEST FIRST</span><span id="breaking-updated">Connecting…</span></div>
+          <span id="breaking-updated" class="sr-only" role="status">Connecting…</span>
           <div class="feed-list breaking-list" id="breaking-list" aria-live="polite"><p class="live-empty">Loading breaking news…</p></div>
           <div class="feed-heading"><span>TOP MARKET HEADLINES</span><span id="news-updated">Connecting…</span></div>
           <div class="feed-list" id="news-list" aria-live="polite">
@@ -90,21 +106,6 @@
           </div>
         </section>
 
-        <section class="panel liquidation-panel" aria-labelledby="liquidations-title">
-          <header class="panel-header">
-            <div><p class="panel-kicker"><span>03</span> THE SQUEEZE</p><h2 id="liquidations-title">Liquidations <span>↗</span></h2></div>
-            <div class="badge social-badge"><span id="flow-state">CONNECTING</span></div>
-          </header>
-          <div class="social-filters" role="group" aria-label="Filter liquidations by exchange">
-            <button type="button" class="liq-filter active" data-exchange="all" aria-pressed="true">ALL</button>
-            <button type="button" class="liq-filter" data-exchange="Hyperliquid" aria-pressed="false">HYPERLIQUID</button>
-            <button type="button" class="liq-filter" data-exchange="Bybit" aria-pressed="false">BYBIT</button>
-            <button type="button" class="liq-filter" data-exchange="Bitget" aria-pressed="false">BITGET</button>
-          </div>
-          <div class="feed-heading"><span id="liq-volatility">LOW VOLATILITY</span></div>
-          <div class="feed-list" id="liquidation-list" aria-live="polite"><p class="live-empty">Connecting to liquidation feeds…</p></div>
-          <p class="panel-footnote" id="liquidation-status" role="status" hidden>Connecting…</p>
-        </section>
       </div>
     </main>
     <footer><span>✳ Perps &lt;&gt; Props <span class="muted">/ THE MARKET IN FOCUS</span></span><span>READ-ONLY · NOT FINANCIAL ADVICE</span></footer>

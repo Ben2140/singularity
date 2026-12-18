@@ -228,6 +228,7 @@ function scheduleLiveRender() {
   liveTimer = setTimeout(() => { liveTimer = null; renderMarkets(); }, 1000);
 }
 const liveReconnects = [];
+let marketSuspended = false;
 // Reconnects on close and also when a backgrounded mobile tab leaves the socket open but silent.
 function liveStream(url, onOpen, onMessage) {
   if (typeof WebSocket !== 'function') return;
@@ -241,7 +242,7 @@ function liveStream(url, onOpen, onMessage) {
     lastMessage = Date.now();
     socket.addEventListener('open', () => { if (id !== current) return; retries = 0; heartbeat = onOpen(socket); });
     socket.addEventListener('message', event => {
-      if (id !== current) return;
+      if (id !== current || marketSuspended || document.visibilityState === 'hidden') return;
       lastMessage = Date.now();
       try { if (onMessage(JSON.parse(event.data))) scheduleLiveRender(); } catch (error) { /* ignore malformed frames */ }
     });
@@ -377,12 +378,17 @@ updateClock();
 refreshMarkets();
 startLivePrices();
 setInterval(updateClock, 1000);
-setInterval(renderMarkets, 15000);
-setInterval(refreshMarkets, REFRESH_MS);
-setInterval(() => liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 45000) reconnect(); }), 15000);
-// Returning to a backgrounded tab (common on mobile) refreshes immediately instead of waiting for the next timer.
+setInterval(() => { if (document.visibilityState !== 'hidden') renderMarkets(); }, 15000);
+setInterval(() => { if (document.visibilityState !== 'hidden') refreshMarkets(); }, REFRESH_MS);
+setInterval(() => { if (document.visibilityState !== 'hidden') liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 45000) reconnect(); }); }, 15000);
+let marketResumeTimer;
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 15000) reconnect(); });
-  refreshMarkets();
+  clearTimeout(marketResumeTimer);
+  if (document.visibilityState !== 'visible') { marketSuspended = true; return; }
+  marketResumeTimer = setTimeout(() => {
+    if (document.visibilityState !== 'visible') return;
+    liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 15000) reconnect(); });
+    marketSuspended = false;
+    refreshMarkets();
+  }, 500);
 });
