@@ -56,10 +56,10 @@ function matchKeyLevels(price, levels, pct = KL_MATCH_PCT) {
   const anchor = near[0].value;
   const cluster = near.filter((level) => Math.abs(level.value - anchor) / anchor * 100 <= 0.02);
   const label = KL_KINDS.map((kind) => {
-    const scopes = cluster.filter((level) => level.kind === kind).map((level) => level.scope);
+    const scopes = cluster.filter((level) => level.kind === kind).map((level) => `${level.isNew ? 'New ' : ''}${level.scope}`);
     return scopes.length ? `${scopes.join('/')} ${kind}` : '';
   }).filter(Boolean).join(' / ');
-  return { label, value: anchor, count: cluster.length, text: `${cluster.some((level) => level.isNew) ? 'New ' : ''}Key Level${cluster.length > 1 ? 's' : ''}: ${label} at ${klPrice(anchor)}` };
+  return { label, value: anchor, count: cluster.length, text: `Key Level${cluster.length > 1 ? 's' : ''}: ${label} at ${klPrice(anchor)}` };
 }
 
 const klCache = new Map();
