@@ -34,11 +34,15 @@ test('whale sample uses the most profitable daily and weekly leaderboard account
 });
 
 test('whale account failures are labeled and concurrent requests share a cached sample', async () => {
-  let calls = 0;
+  let calls = 0, leaderboardCalls = 0;
   const context = vm.createContext({
     fetch: async (url, options) => {
       calls++;
-      if (url.includes('leaderboard')) return { ok: true, json: async () => ({ leaderboardRows: [row(1, 10, 4), row(2, 5, 9)] }) };
+      if (url.includes('leaderboard')) {
+        assert.equal(url, 'https://stats-data.hyperliquid.xyz/Mainnet/leaderboard');
+        leaderboardCalls++;
+        return { ok: true, json: async () => ({ leaderboardRows: [row(1, 10, 4), row(2, 5, 9)] }) };
+      }
       const user = JSON.parse(options.body).user;
       if (user === address(2)) return { ok: false, status: 429 };
       return { ok: true, json: async () => ({ assetPositions: [{ position: { coin: 'BTC', szi: '2', positionValue: '100', unrealizedPnl: '3' } }] }) };
@@ -53,4 +57,28 @@ test('whale account failures are labeled and concurrent requests share a cached 
   assert.equal(sample.accounts.length, 1);
   assert.equal(calls, 3);
   assert.equal(context.findWhale(sample, 'BTC', 'day').position.size, 2);
+  vm.runInContext('whaleCache.time -= WHALE_TTL + 1', context);
+  const refreshed = await context.loadWhales();
+  assert.equal(leaderboardCalls, 1, 'position refresh reuses the larger leaderboard download');
+  assert.equal(calls, 5);
+  assert.equal(refreshed.leaderboardTime, sample.leaderboardTime);
+});
+
+test('failed whale requests retry after the cooldown', async () => {
+  let calls = 0;
+  const context = vm.createContext({
+    fetch: async url => {
+      calls++;
+      assert.equal(url, 'https://stats-data.hyperliquid.xyz/Mainnet/leaderboard');
+      return { ok: false, status: 503 };
+    },
+    AbortSignal, console: { warn() {} }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./whales.js'), 'utf8'), context);
+  await assert.rejects(context.loadWhales(), /HTTP 503/);
+  await assert.rejects(context.loadWhales(), /HTTP 503/);
+  assert.equal(calls, 1);
+  vm.runInContext('whaleCache.time -= WHALE_FAILURE_TTL + 1', context);
+  await assert.rejects(context.loadWhales(), /HTTP 503/);
+  assert.equal(calls, 2);
 });
