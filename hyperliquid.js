@@ -348,7 +348,7 @@ function drawKeyLevelCard() {
     whales.className = 'whale-section';
     const whaleTitle = document.createElement('p');
     whaleTitle.className = 'kl-title';
-    whaleTitle.textContent = 'WHALES · HYPERLIQUID SAMPLE';
+    whaleTitle.textContent = 'SMART TRADERS · HYPERLIQUID SAMPLE';
     const note = document.createElement('p');
     note.className = 'kl-empty';
     note.textContent = levelCard.whales.partial ? 'Top 15 per period sampled; default perpetuals only; some accounts unavailable.'
@@ -358,26 +358,45 @@ function drawKeyLevelCard() {
       const row = document.createElement('div');
       row.className = 'whale-row';
       const story = whaleStory(whale, period, levelCard.whales.time, levelCard.whales.leaderboardTime);
-      const text = document.createElement('p');
-      text.textContent = story;
+      const parts = whaleStoryParts(whale, period, levelCard.whales.time, levelCard.whales.leaderboardTime);
+      const heading = document.createElement('p');
       const link = document.createElement('a');
-      link.href = `https://app.hyperliquid.xyz/explorer/address/${whale.address}`;
+      link.href = parts.walletUrl;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.textContent = 'View wallet ↗';
+      link.title = whale.address;
+      link.textContent = parts.address;
+      heading.append('Smart trader ', link, parts.performance);
+      const text = document.createElement('p');
+      text.textContent = [parts.positionText, parts.details, parts.times].filter(Boolean).join('\n\n');
+      const referral = document.createElement('a');
+      referral.href = 'https://hyperdash.com/join/benanh';
+      referral.target = '_blank';
+      referral.rel = 'noopener noreferrer';
+      referral.textContent = 'Hyperdash referral ↗';
       const copy = document.createElement('button');
       copy.type = 'button';
-      copy.textContent = 'Copy story';
+      copy.className = 'whale-copy';
+      copy.textContent = '⧉';
+      copy.setAttribute('aria-label', `Copy ${period === 'day' ? 'daily' : 'weekly'} trader story`);
+      copy.title = 'Copy story';
       copy.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(story);
-          copy.textContent = 'Copied';
+          copy.textContent = '✓';
+          copy.title = 'Copied';
+          copy.setAttribute('aria-label', 'Story copied');
         } catch (error) {
           console.warn('Could not copy whale story', error);
-          copy.textContent = 'Copy unavailable; select text';
+          copy.textContent = '!';
+          copy.title = 'Copy unavailable; select text';
+          copy.setAttribute('aria-label', 'Copy unavailable; select story text');
         }
       });
-      row.append(text, link, copy);
+      const actions = document.createElement('div');
+      actions.className = 'whale-actions';
+      actions.append(referral, copy);
+      row.append(heading, text, actions);
       whales.append(row);
     }
     sections.push(whales);
