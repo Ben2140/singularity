@@ -361,19 +361,20 @@ function drawKeyLevelCard() {
       const parts = whaleStoryParts(whale, period, levelCard.whales.time, levelCard.whales.leaderboardTime);
       const heading = document.createElement('p');
       const link = document.createElement('a');
-      link.href = parts.walletUrl;
+      link.href = parts.referralUrl;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.title = whale.address;
+      link.title = `${whale.address} · Hyperdash referral (signup)`;
+      link.setAttribute('aria-label', `${parts.address} · Hyperdash referral signup`);
       link.textContent = parts.address;
       heading.append('Smart trader ', link, parts.performance);
       const text = document.createElement('p');
       text.textContent = [parts.positionText, parts.details, parts.times].filter(Boolean).join('\n\n');
-      const referral = document.createElement('a');
-      referral.href = 'https://hyperdash.com/join/benanh';
-      referral.target = '_blank';
-      referral.rel = 'noopener noreferrer';
-      referral.textContent = 'Hyperdash referral ↗';
+      const wallet = document.createElement('a');
+      wallet.href = parts.walletUrl;
+      wallet.target = '_blank';
+      wallet.rel = 'noopener noreferrer';
+      wallet.textContent = 'View wallet on Arkham ↗';
       const copy = document.createElement('button');
       copy.type = 'button';
       copy.className = 'whale-copy';
@@ -395,7 +396,7 @@ function drawKeyLevelCard() {
       });
       const actions = document.createElement('div');
       actions.className = 'whale-actions';
-      actions.append(referral, copy);
+      actions.append(wallet, copy);
       row.append(heading, text, actions);
       whales.append(row);
     }

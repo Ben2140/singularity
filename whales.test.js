@@ -27,8 +27,8 @@ test('whale sample uses the most profitable daily and weekly leaderboard account
   assert.equal(findWhale(sample, 'BTC', 'week').address, address(2));
   assert.equal(findWhale(sample, 'SOL', 'day'), null);
   const story = whaleStory(findWhale(sample, 'BTC', 'week'), 'week', Date.UTC(2026, 0, 1));
-  assert.match(story, /recorded \$300 in weekly account PnL on Hyperliquid/);
-  assert.match(story, /short of 3 \$BTC \(\$750\), with \$25 in unrealized profit/);
+  assert.match(story, /\$300 in weekly (?:Hyperliquid )?account PnL/);
+  assert.match(story, /short (?:of|on) 3 \$BTC \(\$750\), with \$25 in unrealized profit/);
   assert.match(story, /2026-01-01T00:00:00.000Z/);
   assert.ok(story.includes('0x000000...00002'));
   assert.ok(story.includes(`https://arkm.com/explorer/address/${address(2)}`));
@@ -39,16 +39,42 @@ test('whale stories describe losses, entry prices and missing values without inv
   const trader = { address: address(5), day: 14400000, position: { coin: 'UNI', size: 648485, value: 3860000, pnl: -950000, entry: 5.95, liquidation: 4.12, leverage: 20 } };
   const story = whaleStory(trader, 'day', Date.UTC(2026, 0, 2), Date.UTC(2026, 0, 1));
   assert.match(story, /\$14\.4M in daily account PnL/);
-  assert.match(story, /20x long of 648,485 \$UNI \(\$3\.86M\), with \$950K in unrealized loss/);
+  assert.match(story, /648,485 \$UNI \(\$3\.86M\)/);
+  assert.match(story, /20x long/);
+  assert.match(story, /\$950K in unrealized loss/);
   assert.match(story, /Average entry: \$5\.95/);
   assert.match(story, /Estimated liquidation: \$4\.12/);
   assert.match(story, /Position snapshot: 2026-01-02T00:00:00.000Z\nLeaderboard checked: 2026-01-01T00:00:00.000Z/);
   assert.doesNotMatch(story, /bought|sold|capitulated/);
   const missing = whaleStory({ ...trader, position: { coin: 'UNI', size: -0.00000001, value: null, pnl: null, entry: null } }, 'day', Date.UTC(2026, 0, 2));
-  assert.match(missing, /short of 0\.00000001 \$UNI/);
+  assert.match(missing, /0\.00000001 \$UNI/);
+  assert.match(missing, /short/);
   assert.doesNotMatch(missing, /unrealized|Average entry|Estimated liquidation|unavailable/);
   const zero = whaleStory({ ...trader, position: { ...trader.position, pnl: 0 } }, 'day', Date.UTC(2026, 0, 2));
   assert.match(zero, /\$0 unrealized PnL/);
+});
+
+test('story wording rotates hourly while facts and links remain stable', () => {
+  const trader = { address: address(5), day: 1500000, week: 2000000,
+    position: { coin: 'BTC', size: -4.6639, value: 217800, pnl: 238.32, entry: 46751, liquidation: 140940, leverage: 3 } };
+  const start = Date.UTC(2026, 0, 1);
+  for (const period of ['day', 'week']) {
+    const stories = [0, 1, 2].map(hour => whaleStory(trader, period, start + hour * 3600000, start));
+    assert.equal(new Set(stories.map(story => story.split('\n\n')[1])).size, 3);
+    assert.equal(new Set(stories.map(story => story.split('\n\n')[2])).size, 3);
+    stories.forEach(story => {
+      assert.match(story, /^SMART TRADERS\n\nSmart trader 0x000000\.\.\.00005/);
+      assert.match(story, /account PnL/);
+      assert.match(story, /4\.6639 \$BTC \(\$217\.8K\)/);
+      assert.match(story, /3x short/);
+      assert.match(story, /\$238\.32 in unrealized profit/);
+      assert.match(story, /Average entry: \$46,751\nEstimated liquidation: \$140,940/);
+      assert.ok(story.includes(`https://arkm.com/explorer/address/${address(5)}`));
+      assert.ok(story.includes('Hyperdash referral: https://hyperdash.com/join/benanh'));
+      assert.doesNotMatch(story, /opened|closed|sold|deposited/);
+    });
+    assert.equal(whaleStory(trader, period, start, start), stories[0], 'redraws keep the same text');
+  }
 });
 
 test('whale account failures are labeled and concurrent requests share a cached sample', async () => {

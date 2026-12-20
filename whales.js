@@ -123,21 +123,32 @@ function whaleStoryParts(whale, period, time, leaderboardTime = time) {
   const liquidation = position.liquidation > 0 ? `$${position.liquidation.toLocaleString('en-US', { maximumFractionDigits: 12 })}` : null;
   const pnl = whaleMoney(position.pnl);
   const address = `${whale.address.slice(0, 8)}...${whale.address.slice(-5)}`;
-  const performance = accountPnl ? ` recorded ${accountPnl} in ${period === 'day' ? 'daily' : 'weekly'} account PnL on Hyperliquid.` : ' holds an open position on Hyperliquid.';
+  const variant = (Math.floor(time / 3600000) + parseInt(whale.address.slice(-4), 16) + (period === 'week' ? 1 : 0)) % 3;
+  const window = period === 'day' ? 'daily' : 'weekly';
+  const performance = accountPnl ? [
+    ` recorded ${accountPnl} in ${window} account PnL on Hyperliquid.`,
+    ` posted ${accountPnl} in ${window} Hyperliquid account PnL.`,
+    ` has ${accountPnl} in ${window} account PnL on Hyperliquid.`
+  ][variant] : ' holds an open position on Hyperliquid.';
   const leverage = position.leverage > 0 ? `${position.leverage}x ` : '';
   const positionValue = value ? ` (${value})` : '';
   const positionPnl = pnl ? position.pnl > 0 ? `, with ${pnl} in unrealized profit`
     : position.pnl < 0 ? `, with ${pnl} in unrealized loss` : ', with $0 unrealized PnL' : '';
-  const positionText = `The wallet currently holds a ${leverage}${position.size > 0 ? 'long' : 'short'} of ${size} $${position.coin}${positionValue}${positionPnl}.`;
+  const positionText = [
+    `The wallet currently holds a ${leverage}${position.size > 0 ? 'long' : 'short'} of ${size} $${position.coin}${positionValue}${positionPnl}.`,
+    `Its current position is a ${leverage}${position.size > 0 ? 'long' : 'short'} on ${size} $${position.coin}${positionValue}${positionPnl}.`,
+    `The trader currently holds ${size} $${position.coin}${positionValue} in a ${leverage}${position.size > 0 ? 'long' : 'short'}${positionPnl}.`
+  ][variant];
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
   const times = `Position snapshot: ${new Date(time).toISOString()}\nLeaderboard checked: ${new Date(leaderboardTime).toISOString()}`;
   const walletUrl = `https://arkm.com/explorer/address/${whale.address}`;
-  return { address, performance, positionText, details, times, walletUrl };
+  const referralUrl = 'https://hyperdash.com/join/benanh';
+  return { address, performance, positionText, details, times, walletUrl, referralUrl };
 }
 function whaleStory(whale, period, time, leaderboardTime = time) {
-  const { address, performance, positionText, details, times, walletUrl } = whaleStoryParts(whale, period, time, leaderboardTime);
-  return [`Smart trader ${address}${performance}`, positionText, details, times,
-    `${walletUrl}\nHyperdash referral: https://hyperdash.com/join/benanh`].filter(Boolean).join('\n\n');
+  const { address, performance, positionText, details, times, walletUrl, referralUrl } = whaleStoryParts(whale, period, time, leaderboardTime);
+  return ['SMART TRADERS', `Smart trader ${address}${performance}`, positionText, details, times,
+    `Wallet: ${walletUrl}\nHyperdash referral: ${referralUrl}`].filter(Boolean).join('\n\n');
 }
 
 if (typeof module !== 'undefined') module.exports = { whaleCandidates, findWhale, whaleStoryParts, whaleStory, loadWhales };

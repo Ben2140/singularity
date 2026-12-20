@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=15"/);
+  assert.match(html, /src="hyperliquid\.js\?v=16"/);
   assert.match(html, /src="key-levels\.js\?v=3"/);
-  assert.match(html, /src="whales\.js\?v=4"/);
+  assert.match(html, /src="whales\.js\?v=5"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=18"/);
   assert.match(html, /src="liquidations\.js\?v=11"/);
@@ -178,11 +178,13 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   const whaleRow = section.children.find(child => child.className === 'whale-row');
   const link = whaleRow.children[0].children[1];
   assert.equal(link.textContent, '0x111111...11111');
-  assert.equal(link.href, 'https://arkm.com/explorer/address/0x1111111111111111111111111111111111111111');
+  assert.equal(link.href, 'https://hyperdash.com/join/benanh');
+  assert.equal(link.attributes['aria-label'], '0x111111...11111 · Hyperdash referral signup');
+  assert.equal(whaleRow.children[2].children[0].href, 'https://arkm.com/explorer/address/0x1111111111111111111111111111111111111111');
   const copy = whaleRow.children[2].children[1];
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
-  assert.match(copied, /Smart trader 0x111111\.\.\.11111/);
+  assert.match(copied, /^SMART TRADERS\n\nSmart trader 0x111111\.\.\.11111/);
   assert.match(copied, /https:\/\/arkm.com\/explorer\/address\/0x1111111111111111111111111111111111111111/);
   assert.match(copied, /Hyperdash referral: https:\/\/hyperdash.com\/join\/benanh/);
   assert.equal(copy.attributes['aria-label'], 'Story copied');
