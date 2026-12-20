@@ -74,7 +74,8 @@ async function loadWhaleSample() {
           typeof position?.coin === 'string' && whaleNumber(position.szi) !== null && whaleNumber(position.szi) !== 0)
           .map(position => ({
             coin: position.coin, size: whaleNumber(position.szi),
-            value: whaleNumber(position.positionValue), pnl: whaleNumber(position.unrealizedPnl)
+            value: whaleNumber(position.positionValue), pnl: whaleNumber(position.unrealizedPnl),
+            entry: whaleNumber(position.entryPx)
           }));
         accounts.push({ ...candidate, positions });
       } catch (error) {
@@ -104,12 +105,29 @@ function findWhale(sample, coin, period) {
   return candidates.sort((a, b) => b[period] - a[period])[0] || null;
 }
 function whaleMoney(value) {
-  return value === null ? 'unavailable' : `${value < 0 ? '-' : ''}$${Math.abs(value).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  if (!Number.isFinite(value)) return null;
+  const magnitude = Math.abs(value);
+  const number = magnitude >= 1000000
+    ? `${(magnitude / 1000000).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`
+    : magnitude >= 1000 ? `${(magnitude / 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })}K`
+      : magnitude.toLocaleString('en-US', { maximumFractionDigits: magnitude < 1 ? 12 : 2 });
+  return `$${number}`;
 }
 function whaleStory(whale, period, time, leaderboardTime = time) {
   const position = whale.position;
-  const size = Math.abs(position.size).toLocaleString('en-US', { maximumFractionDigits: 6 });
-  return `$${position.coin} · ${period === 'day' ? 'Daily' : 'Weekly'} profitable wallet (sampled Hyperliquid leaderboard): ${whale.address} holds ${size} ${position.coin} ${position.size > 0 ? 'LONG' : 'SHORT'} (${whaleMoney(position.value)} position value; ${whaleMoney(position.pnl)} unrealized PnL). Account ${period === 'day' ? 'daily' : 'weekly'} PnL: ${whaleMoney(whale[period])} (leaderboard checked ${new Date(leaderboardTime).toISOString()}). Position snapshot: ${new Date(time).toISOString()}. https://app.hyperliquid.xyz/explorer/address/${whale.address}`;
+  const size = Math.abs(position.size).toLocaleString('en-US', { maximumFractionDigits: 12 });
+  const accountPnl = whaleMoney(whale[period]);
+  const value = whaleMoney(position.value);
+  const entry = position.entry > 0 ? `$${position.entry.toLocaleString('en-US', { maximumFractionDigits: 12 })}` : null;
+  const pnl = whaleMoney(position.pnl);
+  const trader = `Trader ${whale.address}`;
+  const performance = accountPnl ? `, with ${accountPnl} in ${period === 'day' ? 'daily' : 'weekly'} account PnL on Hyperliquid,` : '';
+  const positionValue = value ? ` (${value})` : '';
+  const positionPnl = pnl ? position.pnl > 0 ? ` and has an unrealized profit of ${pnl}`
+    : position.pnl < 0 ? ` and has an unrealized loss of ${pnl}` : ' with no unrealized profit or loss' : '';
+  const opening = `${trader}${performance} holds a ${position.size > 0 ? 'long' : 'short'} position of ${size} $${position.coin}${positionValue}${positionPnl}.`;
+  const entryText = entry ? `Average entry price: ${entry}.\n\n` : '';
+  return `${opening}\n\n${entryText}Position snapshot: ${new Date(time).toISOString()}. Leaderboard checked: ${new Date(leaderboardTime).toISOString()}. PnL and positions may have changed.\n\nhttps://app.hyperliquid.xyz/explorer/address/${whale.address}\nhttps://arkm.com/explorer/address/${whale.address}\nhttps://hyperdash.com/join/benanh`;
 }
 
 if (typeof module !== 'undefined') module.exports = { whaleCandidates, findWhale, whaleStory, loadWhales };

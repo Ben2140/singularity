@@ -12,7 +12,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   }
   assert.match(html, /src="hyperliquid\.js\?v=14"/);
   assert.match(html, /src="key-levels\.js\?v=3"/);
-  assert.match(html, /src="whales\.js\?v=2"/);
+  assert.match(html, /src="whales\.js\?v=3"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=18"/);
   assert.match(html, /src="liquidations\.js\?v=11"/);
