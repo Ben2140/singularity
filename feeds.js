@@ -159,7 +159,7 @@ function makeNewsItem(item, options = {}) {
   const fullTitle = textOnly(item.title) || 'Untitled headline';
   const separator = fullTitle.lastIndexOf(' - ');
   const suffix = separator >= 0 ? fullTitle.slice(separator + 3) : '';
-  const sourceName = textOnly(options.source || item.author || suffix || 'Financial media');
+  const sourceName = textOnly((options.source === 'Google News' && (item.author || suffix)) || options.source || item.author || suffix || 'Financial media');
   title.textContent = suffix && suffix.toLowerCase() === sourceName.toLowerCase()
     ? fullTitle.slice(0, separator) : fullTitle;
   const link = safeLink(item.link, options.hosts || ['news.google.com']);
@@ -282,7 +282,7 @@ function renderBreaking(entries) {
   const list = $feeds('#breaking-list');
   const known = breakingNodes, next = new Map(), hadItems = known.size > 0;
   for (const [index, entry] of entries.entries()) {
-    const key = textOnly(entry.item.title).toLowerCase();
+    const key = `${textOnly(entry.item.title).toLowerCase()}|${entry.feed.name}|${entry.item.link || ''}`;
     let node = known.get(key);
     if (node) {
       node.tagEl.textContent = index === 0 ? 'BREAKING' : '';
