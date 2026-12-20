@@ -75,7 +75,8 @@ async function loadWhaleSample() {
           .map(position => ({
             coin: position.coin, size: whaleNumber(position.szi),
             value: whaleNumber(position.positionValue), pnl: whaleNumber(position.unrealizedPnl),
-            entry: whaleNumber(position.entryPx)
+            entry: whaleNumber(position.entryPx), liquidation: whaleNumber(position.liquidationPx),
+            leverage: whaleNumber(position.leverage?.value)
           }));
         accounts.push({ ...candidate, positions });
       } catch (error) {
@@ -113,21 +114,30 @@ function whaleMoney(value) {
       : magnitude.toLocaleString('en-US', { maximumFractionDigits: magnitude < 1 ? 12 : 2 });
   return `$${number}`;
 }
-function whaleStory(whale, period, time, leaderboardTime = time) {
+function whaleStoryParts(whale, period, time, leaderboardTime = time) {
   const position = whale.position;
   const size = Math.abs(position.size).toLocaleString('en-US', { maximumFractionDigits: 12 });
   const accountPnl = whaleMoney(whale[period]);
   const value = whaleMoney(position.value);
   const entry = position.entry > 0 ? `$${position.entry.toLocaleString('en-US', { maximumFractionDigits: 12 })}` : null;
+  const liquidation = position.liquidation > 0 ? `$${position.liquidation.toLocaleString('en-US', { maximumFractionDigits: 12 })}` : null;
   const pnl = whaleMoney(position.pnl);
-  const trader = `Trader ${whale.address}`;
-  const performance = accountPnl ? `, with ${accountPnl} in ${period === 'day' ? 'daily' : 'weekly'} account PnL on Hyperliquid,` : '';
+  const address = `${whale.address.slice(0, 8)}...${whale.address.slice(-5)}`;
+  const performance = accountPnl ? ` recorded ${accountPnl} in ${period === 'day' ? 'daily' : 'weekly'} account PnL on Hyperliquid.` : ' holds an open position on Hyperliquid.';
+  const leverage = position.leverage > 0 ? `${position.leverage}x ` : '';
   const positionValue = value ? ` (${value})` : '';
-  const positionPnl = pnl ? position.pnl > 0 ? ` and has an unrealized profit of ${pnl}`
-    : position.pnl < 0 ? ` and has an unrealized loss of ${pnl}` : ' with no unrealized profit or loss' : '';
-  const opening = `${trader}${performance} holds a ${position.size > 0 ? 'long' : 'short'} position of ${size} $${position.coin}${positionValue}${positionPnl}.`;
-  const entryText = entry ? `Average entry price: ${entry}.\n\n` : '';
-  return `${opening}\n\n${entryText}Position snapshot: ${new Date(time).toISOString()}. Leaderboard checked: ${new Date(leaderboardTime).toISOString()}. PnL and positions may have changed.\n\nhttps://app.hyperliquid.xyz/explorer/address/${whale.address}\nhttps://arkm.com/explorer/address/${whale.address}\nhttps://hyperdash.com/join/benanh`;
+  const positionPnl = pnl ? position.pnl > 0 ? `, with ${pnl} in unrealized profit`
+    : position.pnl < 0 ? `, with ${pnl} in unrealized loss` : ', with $0 unrealized PnL' : '';
+  const positionText = `The wallet currently holds a ${leverage}${position.size > 0 ? 'long' : 'short'} of ${size} $${position.coin}${positionValue}${positionPnl}.`;
+  const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
+  const times = `Position snapshot: ${new Date(time).toISOString()}\nLeaderboard checked: ${new Date(leaderboardTime).toISOString()}`;
+  const walletUrl = `https://arkm.com/explorer/address/${whale.address}`;
+  return { address, performance, positionText, details, times, walletUrl };
+}
+function whaleStory(whale, period, time, leaderboardTime = time) {
+  const { address, performance, positionText, details, times, walletUrl } = whaleStoryParts(whale, period, time, leaderboardTime);
+  return [`Smart trader ${address}${performance}`, positionText, details, times,
+    `${walletUrl}\nHyperdash referral: https://hyperdash.com/join/benanh`].filter(Boolean).join('\n\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { whaleCandidates, findWhale, whaleStory, loadWhales };
+if (typeof module !== 'undefined') module.exports = { whaleCandidates, findWhale, whaleStoryParts, whaleStory, loadWhales };

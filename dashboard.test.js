@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=14"/);
+  assert.match(html, /src="hyperliquid\.js\?v=15"/);
   assert.match(html, /src="key-levels\.js\?v=3"/);
-  assert.match(html, /src="whales\.js\?v=3"/);
+  assert.match(html, /src="whales\.js\?v=4"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=18"/);
   assert.match(html, /src="liquidations\.js\?v=11"/);
@@ -136,14 +136,16 @@ test('combines completed one-minute candles and makes partial results explicit',
   assert.equal(element('#connection-state').textContent, 'PARTIAL DATA');
 });
 
-test('market card hides whales unless a sampled position matches the ticker', () => {
+test('market card hides unmatched whales and copies a linked trader story', async () => {
   const elements = new Map();
+  let copied = '';
   function node() {
     return {
-      children: [], style: {}, classList: { toggle() {} }, hidden: false,
+      children: [], style: {}, classList: { toggle() {} }, hidden: false, attributes: {}, handlers: {},
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = children; },
-      setAttribute() {}, addEventListener() {}, querySelectorAll() { return []; }
+      setAttribute(name, value) { this.attributes[name] = value; },
+      addEventListener(name, callback) { this.handlers[name] = callback; }, querySelectorAll() { return []; }
     };
   }
   function element(selector) {
@@ -157,6 +159,7 @@ test('market card hides whales unless a sampled position matches the ticker', ()
   const context = vm.createContext({
     document: { querySelector: element, createElement: node, addEventListener() {}, body: node() },
     window: { innerWidth: 1000, innerHeight: 1000, addEventListener() {} },
+    navigator: { clipboard: { async writeText(value) { copied = value; } } },
     fetch: () => new Promise(() => {}), AbortSignal, console, setInterval() {}
   });
   for (const file of ['./key-levels.js', './whales.js', './hyperliquid.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
@@ -172,6 +175,17 @@ test('market card hides whales unless a sampled position matches the ticker', ()
   const section = card.children.find(child => child.className === 'whale-section');
   assert.ok(section, 'matching whale is visible');
   assert.equal(section.children.filter(child => child.className === 'whale-row').length, 1, 'only matching periods are shown');
+  const whaleRow = section.children.find(child => child.className === 'whale-row');
+  const link = whaleRow.children[0].children[1];
+  assert.equal(link.textContent, '0x111111...11111');
+  assert.equal(link.href, 'https://arkm.com/explorer/address/0x1111111111111111111111111111111111111111');
+  const copy = whaleRow.children[2].children[1];
+  assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
+  await copy.handlers.click();
+  assert.match(copied, /Smart trader 0x111111\.\.\.11111/);
+  assert.match(copied, /https:\/\/arkm.com\/explorer\/address\/0x1111111111111111111111111111111111111111/);
+  assert.match(copied, /Hyperdash referral: https:\/\/hyperdash.com\/join\/benanh/);
+  assert.equal(copy.attributes['aria-label'], 'Story copied');
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
