@@ -27,10 +27,27 @@ test('whale sample uses the most profitable daily and weekly leaderboard account
   assert.equal(findWhale(sample, 'BTC', 'week').address, address(2));
   assert.equal(findWhale(sample, 'SOL', 'day'), null);
   const story = whaleStory(findWhale(sample, 'BTC', 'week'), 'week', Date.UTC(2026, 0, 1));
-  assert.match(story, /3 BTC SHORT/);
-  assert.match(story, /Account weekly PnL: \$300/);
+  assert.match(story, /with \$300 in weekly account PnL on Hyperliquid/);
+  assert.match(story, /short position of 3 \$BTC \(\$750\) and has an unrealized profit of \$25/);
   assert.match(story, /2026-01-01T00:00:00.000Z/);
   assert.ok(story.includes(address(2)));
+  assert.ok(story.includes(`https://arkm.com/explorer/address/${address(2)}`));
+  assert.ok(story.includes('https://hyperdash.com/join/benanh'));
+});
+
+test('whale stories describe losses, entry prices and missing values without inventing history', () => {
+  const trader = { address: address(5), day: 14400000, position: { coin: 'UNI', size: 648485, value: 3860000, pnl: -950000, entry: 5.95 } };
+  const story = whaleStory(trader, 'day', Date.UTC(2026, 0, 2), Date.UTC(2026, 0, 1));
+  assert.match(story, /\$14\.4M in daily account PnL/);
+  assert.match(story, /long position of 648,485 \$UNI \(\$3\.86M\) and has an unrealized loss of \$950K/);
+  assert.match(story, /Average entry price: \$5\.95/);
+  assert.match(story, /Position snapshot: 2026-01-02T00:00:00.000Z. Leaderboard checked: 2026-01-01T00:00:00.000Z/);
+  assert.doesNotMatch(story, /bought|sold|capitulated/);
+  const missing = whaleStory({ ...trader, position: { coin: 'UNI', size: -0.00000001, value: null, pnl: null, entry: null } }, 'day', Date.UTC(2026, 0, 2));
+  assert.match(missing, /short position of 0\.00000001 \$UNI/);
+  assert.doesNotMatch(missing, /unrealized|Average entry|unavailable/);
+  const zero = whaleStory({ ...trader, position: { ...trader.position, pnl: 0 } }, 'day', Date.UTC(2026, 0, 2));
+  assert.match(zero, /no unrealized profit or loss/);
 });
 
 test('whale account failures are labeled and concurrent requests share a cached sample', async () => {
@@ -45,7 +62,7 @@ test('whale account failures are labeled and concurrent requests share a cached 
       }
       const user = JSON.parse(options.body).user;
       if (user === address(2)) return { ok: false, status: 429 };
-      return { ok: true, json: async () => ({ assetPositions: [{ position: { coin: 'BTC', szi: '2', positionValue: '100', unrealizedPnl: '3' } }] }) };
+      return { ok: true, json: async () => ({ assetPositions: [{ position: { coin: 'BTC', szi: '2', positionValue: '100', unrealizedPnl: '3', entryPx: '45.1234' } }] }) };
     },
     AbortSignal, console: { warn() {} }
   });
@@ -57,6 +74,7 @@ test('whale account failures are labeled and concurrent requests share a cached 
   assert.equal(sample.accounts.length, 1);
   assert.equal(calls, 3);
   assert.equal(context.findWhale(sample, 'BTC', 'day').position.size, 2);
+  assert.equal(context.findWhale(sample, 'BTC', 'day').position.entry, 45.1234);
   vm.runInContext('whaleCache.time -= WHALE_TTL + 1', context);
   const refreshed = await context.loadWhales();
   assert.equal(leaderboardCalls, 1, 'position refresh reuses the larger leaderboard download');
