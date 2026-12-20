@@ -10,15 +10,17 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=12"/);
+  assert.match(html, /src="hyperliquid\.js\?v=13"/);
   assert.match(html, /src="key-levels\.js\?v=3"/);
+  assert.match(html, /src="whales\.js\?v=1"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=17"/);
+  assert.match(html, /src="feeds\.js\?v=18"/);
   assert.match(html, /src="liquidations\.js\?v=11"/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
   assert.doesNotMatch(html, /BREAKING · LATEST FIRST/);
   assert.match(html, /Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins\./);
+  assert.doesNotMatch(html, /id="search"|id="market-count"|id="market-updated"/);
   assert.match(html, /href="perp-watch\.html"/);
   assert.match(fs.readFileSync(require.resolve('./perp-watch.html'), 'utf8'), /id="watch-form"/);
 });
@@ -92,13 +94,10 @@ test('combines completed one-minute candles and makes partial results explicit',
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /class="rank"|PERP/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /HL MARK|BIN LAST|exchange-detail/);
   assert.match(element('#market-status').textContent, /Hyperliquid: OK 3\/3 scanned · Binance: OK 3\/3 scanned/);
-  element('#search').value = 'ETH';
-  element('#search').handlers.input();
-  assert.match(element('#ticker-rows').innerHTML, /ETH/);
-  assert.doesNotMatch(element('#ticker-rows').innerHTML, /BTC/);
   failBinance = true;
   await vm.runInContext('refreshMarkets()', context);
   assert.match(element('#market-status').textContent, /Binance: STALE/, 'previous rows stay visible while an exchange is failing');
+  assert.equal(element('#connection-state').textContent, 'PARTIAL DATA');
   assert.match(element('#ticker-rows').innerHTML, /ETH/);
   vm.runInContext('Object.values(sources).forEach(source => source.records.forEach(record => record.end -= 7 * MINUTE_MS)); renderMarkets()', context);
   assert.equal(element('#ticker-rows').innerHTML, '', 'stale windows are not displayed');
@@ -118,14 +117,23 @@ test('combines completed one-minute candles and makes partial results explicit',
     Array.from({length: 15}, (_, i) => ({t: 900000 + (i === 14 ? 13 : i) * 60000, n: 1})),
     1800000, item => item.t, item => item.n)`, context), null, 'duplicate minutes cannot fill a gap');
 
-  element('#search').value = '';
   vm.runInContext(`sources.Hyperliquid.records = Array.from({length: 12}, (_, i) =>
     ({coin: 'COIN' + i, count: 12 - i, price: 1, end: windowEnd()})); renderMarkets()`, context);
   assert.equal((element('#ticker-rows').innerHTML.match(/<tr[ >]/g) || []).length, 10);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /COIN10/);
-  element('#search').value = 'COIN10';
-  element('#search').handlers.input();
-  assert.equal(element('#ticker-rows').innerHTML, '', 'search stays within the top 10');
+
+  let finishBinance;
+  context.pendingBinance = new Promise(resolve => { finishBinance = resolve; });
+  vm.runInContext(`loadHyperliquid = async () => ({ records: [{ coin: 'NEW', price: 2, count: 100, end: windowEnd() }], total: 1 });
+    loadBinance = () => pendingBinance`, context);
+  const pending = vm.runInContext('refreshMarkets()', context);
+  await new Promise(setImmediate);
+  assert.match(element('#ticker-rows').innerHTML, /COIN0/, 'one exchange cannot publish a half-updated ranking');
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, />NEW</);
+  finishBinance({ records: [], total: 0 });
+  await pending;
+  assert.match(element('#ticker-rows').innerHTML, />NEW</);
+  assert.equal(element('#connection-state').textContent, 'PARTIAL DATA');
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
@@ -222,6 +230,11 @@ test('news places a safe source link inline with the headline', () => {
   assert.equal(unsafe.children[1].children[1].textContent, 'CoinDesk');
   const noSource = makeNewsItem({ title: 'Crypto rules coming' });
   assert.equal(noSource.children[1].children[1].textContent, 'Financial media');
+  const breaking = makeNewsItem({ title: 'Crypto rules coming - Reuters', link: 'https://news.google.com/story' },
+    { breaking: true, source: 'Google News', hosts: ['news.google.com'] });
+  assert.equal(breaking.children[1].textContent, 'Crypto rules coming');
+  assert.equal(breaking.children[1].children[1].textContent, 'Reuters');
+  assert.equal(breaking.children[1].children[1].href, 'https://news.google.com/story');
 });
 
 test('news shows only the newest breaking tag and keeps four latest market stories visible', async () => {

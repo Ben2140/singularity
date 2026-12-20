@@ -9,13 +9,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=17">
+  <link rel="stylesheet" href="dashboard.css?v=18">
   <link rel="stylesheet" href="dashboard-intro.css?v=3">
   <script src="promotions.js?v=2" defer></script>
   <script src="feed-cache.js?v=2" defer></script>
   <script src="key-levels.js?v=3" defer></script>
-  <script src="hyperliquid.js?v=12" defer></script>
-  <script src="feeds.js?v=17" defer></script>
+  <script src="whales.js?v=1" defer></script>
+  <script src="hyperliquid.js?v=13" defer></script>
+  <script src="feeds.js?v=18" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
   <script src="liquidations.js?v=11" defer></script>
 </head>
@@ -55,12 +56,9 @@
             <div class="badge"><span class="market-dot" id="market-live-dot"></span> <span id="connection-state">CONNECTING</span></div>
           </header>
           <p class="panel-description">Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins.</p>
-          <div class="search-wrap"><label class="sr-only" for="search">Search markets</label><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search a market"><kbd>/</kbd></div>
-          <div class="market-meta"><span id="market-count">WAITING FOR MARKETS</span><span id="market-updated">—</span></div>
           <div class="table-wrap">
             <table><thead><tr><th scope="col">ASSET</th><th scope="col" class="right">PRICE</th><th scope="col" class="right">24H %</th></tr></thead><tbody id="ticker-rows"></tbody></table>
             <p class="live-empty" id="market-loading">Loading exchange candles…</p>
-            <p class="live-empty" id="empty" hidden>No matching markets.</p>
           </div>
           <p class="panel-footnote" id="market-status" role="status" hidden>Connecting to Hyperliquid…</p>
         </section>

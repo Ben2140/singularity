@@ -179,8 +179,7 @@ function renderMarkets() {
     topKey = top.join(',');
     if (typeof onTopAssets === 'function') onTopAssets(top);
   }
-  const query = $('#search').value.trim().toLowerCase();
-  const visible = all.slice(0, DISPLAY_LIMIT).filter(item => item.coin.toLowerCase().includes(query));
+  const visible = all.slice(0, DISPLAY_LIMIT);
   patchRows($('#ticker-rows'), visible.map(item => {
     const icon = /^[a-z0-9]+$/i.test(item.coin) ? `<img src="https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@master/32/color/${item.coin.toLowerCase()}.png" alt="" loading="lazy">` : '';
     const initial = item.coin.slice(0, 1).toUpperCase();
@@ -189,14 +188,15 @@ function renderMarkets() {
   }).join(''));
   $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove(), { once: true }));
   refreshKeyLevelCard();
-  $('#empty').hidden = visible.length > 0 || all.length === 0;
   $('#market-loading').hidden = all.length > 0;
   $('#market-loading').textContent = refreshing ? 'Loading exchange candles…' : 'No current candle counts available. Retrying…';
-  $('#market-count').textContent = `${all.length} ASSETS WITH COUNTS`;
   const details = Object.entries(sources).map(([name, value]) => `${name}: ${value.status}${value.total ? ` ${value.scanned}/${value.total} scanned` : ''}`).join(' · ');
   $('#market-status').textContent = `${details}. Counts cover available sampled markets only; missing exchanges are not included.`;
   const ready = all.length > 0;
-  $('#connection-state').textContent = ready ? 'DATA AVAILABLE' : refreshing ? 'LOADING' : 'UNAVAILABLE';
+  const complete = Object.values(sources).every(state => state.status === 'OK'
+    && state.records.every(record => Date.now() - record.end <= 6 * MINUTE_MS));
+  $('#connection-state').textContent = ready ? complete ? 'DATA AVAILABLE' : 'PARTIAL DATA' : refreshing ? 'LOADING' : 'UNAVAILABLE';
+  $('#connection-state').title = ready && !complete ? 'Rankings cover only available sampled markets; exchange data is incomplete or stale.' : '';
   $('#market-live-dot').classList.toggle('live', ready);
 }
 async function refreshMarkets() {
@@ -204,7 +204,7 @@ async function refreshMarkets() {
   refreshing = true;
   renderMarkets();
   const end = windowEnd();
-  await Promise.all(Object.entries({ Hyperliquid: loadHyperliquid, Binance: loadBinance }).map(async ([name, load]) => {
+  const updates = await Promise.all(Object.entries({ Hyperliquid: loadHyperliquid, Binance: loadBinance }).map(async ([name, load]) => {
     let state;
     try {
       const { records, total, discoveryPartial } = await load(end);
@@ -214,11 +214,10 @@ async function refreshMarkets() {
       state = { records: [], total: 0, scanned: 0, status: 'UNAVAILABLE' };
     }
     // Keep the previous rows on screen until fresh data arrives instead of blanking the table.
-    sources[name] = state.records.length || !sources[name].records.length ? state : { ...sources[name], status: 'STALE' };
-    renderMarkets();
+    return [name, state.records.length || !sources[name].records.length ? state : { ...sources[name], status: 'STALE' }];
   }));
+  for (const [name, state] of updates) sources[name] = state;
   refreshing = false;
-  $('#market-updated').textContent = `UPDATED ${new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }).format(new Date())} UTC`;
   renderMarkets();
 }
 // Live prices and 24h changes between candle refreshes; cell changes are throttled to one render per second.
@@ -286,7 +285,7 @@ function startLivePrices() {
   });
 }
 // Hover (desktop), focus or tap (mobile) on a market row shows its daily/weekly/weekend key levels.
-const levelCard = { coin: null, pinned: false, levels: [], element: null, row: null };
+const levelCard = { coin: null, pinned: false, levels: [], element: null, row: null, request: 0 };
 function levelIds(item) {
   return item.source === 'Hyperliquid' ? { hl: item.record.coin } : { hl: item.coin, binance: item.record.symbol };
 }
@@ -294,8 +293,12 @@ function cardElement() {
   if (!levelCard.element) {
     levelCard.element = document.createElement('div');
     levelCard.element.id = 'key-levels-card';
-    levelCard.element.setAttribute('role', 'tooltip');
+    levelCard.element.setAttribute('role', 'region');
+    levelCard.element.setAttribute('aria-label', 'Market details');
     levelCard.element.hidden = true;
+    levelCard.element.addEventListener('mouseleave', event => {
+      if (!levelCard.pinned && !levelCard.row?.contains(event.relatedTarget)) hideKeyLevelCard();
+    });
     document.body.append(levelCard.element);
   }
   return levelCard.element;
@@ -303,15 +306,16 @@ function cardElement() {
 function hideKeyLevelCard() {
   levelCard.coin = null;
   levelCard.pinned = false;
+  levelCard.request++;
   if (levelCard.element) levelCard.element.hidden = true;
 }
 function positionKeyLevelCard() {
   const card = cardElement(), rect = levelCard.row.getBoundingClientRect();
   const width = card.offsetWidth, height = card.offsetHeight;
   const left = Math.max(8, Math.min(rect.left + 12, window.innerWidth - width - 8));
-  const below = rect.bottom + 6 + height <= window.innerHeight;
+  const below = rect.bottom + height <= window.innerHeight;
   card.style.left = `${left}px`;
-  card.style.top = `${Math.max(8, below ? rect.bottom + 6 : rect.top - height - 6)}px`;
+  card.style.top = `${Math.max(8, below ? rect.bottom - 1 : rect.top - height + 1)}px`;
 }
 function drawKeyLevelCard() {
   const item = latestItems.get(levelCard.coin);
@@ -336,41 +340,95 @@ function drawKeyLevelCard() {
     row.append(name, value, away);
     return row;
   }) : [Object.assign(document.createElement('p'), { className: 'kl-empty', textContent: levelCard.loading ? 'Loading key levels…' : 'Key levels unavailable.' })];
-  cardElement().replaceChildren(title, now, ...body);
+  const whales = document.createElement('div');
+  whales.className = 'whale-section';
+  const whaleTitle = document.createElement('p');
+  whaleTitle.className = 'kl-title';
+  whaleTitle.textContent = 'WHALES · HYPERLIQUID SAMPLE';
+  whales.append(whaleTitle);
+  const note = document.createElement('p');
+  note.className = 'kl-empty';
+  note.textContent = levelCard.whaleLoading ? 'Loading profitable wallets…'
+    : levelCard.whaleError ? 'Whale data unavailable. Try again later.'
+      : levelCard.whales?.partial ? 'Top 15 per period sampled; default perpetuals only; some accounts unavailable.'
+        : 'Top 15 accounts per period sampled; default perpetuals only.';
+  whales.append(note);
+  if (levelCard.whales) {
+    for (const period of ['day', 'week']) {
+      const whale = findWhale(levelCard.whales, item.coin, period);
+      const row = document.createElement('div');
+      row.className = 'whale-row';
+      if (!whale) {
+        row.textContent = `${period === 'day' ? 'Daily' : 'Weekly'}: no matching position in sample.`;
+      } else {
+        const story = whaleStory(whale, period, levelCard.whales.time);
+        const text = document.createElement('p');
+        text.textContent = story;
+        const link = document.createElement('a');
+        link.href = `https://app.hyperliquid.xyz/explorer/address/${whale.address}`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'View wallet ↗';
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = 'Copy story';
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(story);
+            copy.textContent = 'Copied';
+          } catch (error) {
+            console.warn('Could not copy whale story', error);
+            copy.textContent = 'Copy unavailable; select text';
+          }
+        });
+        row.append(text, link, copy);
+      }
+      whales.append(row);
+    }
+  }
+  cardElement().replaceChildren(title, now, ...body, whales);
   cardElement().hidden = false;
   positionKeyLevelCard();
 }
 function refreshKeyLevelCard() {
-  if (levelCard.coin && levelCard.element && !levelCard.element.hidden) drawKeyLevelCard();
+  if (levelCard.coin && levelCard.element && !levelCard.element.hidden
+    && !levelCard.pinned && !levelCard.element.matches(':hover')) drawKeyLevelCard();
 }
 async function showKeyLevelCard(row, pinned) {
   const coin = row?.dataset.coin, item = latestItems.get(coin);
   if (!item) return;
   if (levelCard.coin === coin && !levelCard.element?.hidden) { levelCard.pinned ||= pinned; return; }
-  Object.assign(levelCard, { coin, pinned, row, levels: [], loading: true });
+  const request = ++levelCard.request;
+  Object.assign(levelCard, { coin, pinned, row, levels: [], loading: true, whales: null, whaleLoading: true, whaleError: false });
   drawKeyLevelCard();
-  const levels = await loadKeyLevels(levelIds(item));
-  if (levelCard.coin !== coin) return;
-  Object.assign(levelCard, { levels, loading: false });
+  loadKeyLevels(levelIds(item)).then(levels => {
+    if (levelCard.request !== request) return;
+    Object.assign(levelCard, { levels, loading: false });
+    drawKeyLevelCard();
+  });
+  try {
+    const whales = await loadWhales();
+    if (levelCard.request !== request) return;
+    Object.assign(levelCard, { whales, whaleLoading: false });
+  } catch (error) {
+    console.warn('Whale data unavailable', error);
+    if (levelCard.request !== request) return;
+    Object.assign(levelCard, { whaleLoading: false, whaleError: true });
+  }
   drawKeyLevelCard();
 }
 const tickerRows = $('#ticker-rows');
 tickerRows.addEventListener('mouseover', event => { const row = event.target.closest?.('tr'); if (row && !levelCard.pinned) showKeyLevelCard(row, false); });
-tickerRows.addEventListener('mouseleave', () => { if (!levelCard.pinned) hideKeyLevelCard(); });
-tickerRows.addEventListener('focusin', event => { const row = event.target.closest?.('tr'); if (row) { hideKeyLevelCard(); showKeyLevelCard(row, true); } });
+tickerRows.addEventListener('mouseleave', event => { if (!levelCard.pinned && !levelCard.element?.contains(event.relatedTarget)) hideKeyLevelCard(); });
+tickerRows.addEventListener('focusin', event => { const row = event.target.closest?.('tr'); if (row) showKeyLevelCard(row, true); });
 tickerRows.addEventListener('click', event => {
   const row = event.target.closest?.('tr');
   if (!row) return;
-  if (levelCard.coin === row.dataset.coin && levelCard.pinned) hideKeyLevelCard(); else { hideKeyLevelCard(); showKeyLevelCard(row, true); }
+  showKeyLevelCard(row, true);
 });
 document.addEventListener('click', event => { if (levelCard.coin && !event.target.closest?.('#ticker-rows, #key-levels-card')) hideKeyLevelCard(); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') hideKeyLevelCard(); });
 if (typeof window !== 'undefined') window.addEventListener('scroll', () => { if (levelCard.coin && levelCard.row?.isConnected) positionKeyLevelCard(); }, { passive: true });
-$('#search').addEventListener('input', renderMarkets);
-document.addEventListener('keydown', event => {
-  if (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) { event.preventDefault(); $('#search').focus(); }
-  if (event.key === 'Escape' && document.activeElement === $('#search')) { $('#search').value = ''; renderMarkets(); $('#search').blur(); }
-});
 function updateClock() {
   $('#clock').textContent = `${new Intl.DateTimeFormat('en', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date())} UTC`;
 }
