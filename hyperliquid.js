@@ -340,53 +340,49 @@ function drawKeyLevelCard() {
     row.append(name, value, away);
     return row;
   }) : [Object.assign(document.createElement('p'), { className: 'kl-empty', textContent: levelCard.loading ? 'Loading key levels…' : 'Key levels unavailable.' })];
-  const whales = document.createElement('div');
-  whales.className = 'whale-section';
-  const whaleTitle = document.createElement('p');
-  whaleTitle.className = 'kl-title';
-  whaleTitle.textContent = 'WHALES · HYPERLIQUID SAMPLE';
-  whales.append(whaleTitle);
-  const note = document.createElement('p');
-  note.className = 'kl-empty';
-  note.textContent = levelCard.whaleLoading ? 'Loading profitable wallets…'
-    : levelCard.whaleError ? 'Whale data unavailable. Try again later.'
-      : levelCard.whales?.partial ? 'Top 15 per period sampled; default perpetuals only; some accounts unavailable.'
-        : 'Top 15 accounts per period sampled; default perpetuals only.';
-  whales.append(note);
-  if (levelCard.whales) {
-    for (const period of ['day', 'week']) {
-      const whale = findWhale(levelCard.whales, item.coin, period);
+  const matches = levelCard.whales ? ['day', 'week'].map(period => ({ period, whale: findWhale(levelCard.whales, item.coin, period) }))
+    .filter(match => match.whale) : [];
+  const sections = [];
+  if (matches.length) {
+    const whales = document.createElement('div');
+    whales.className = 'whale-section';
+    const whaleTitle = document.createElement('p');
+    whaleTitle.className = 'kl-title';
+    whaleTitle.textContent = 'WHALES · HYPERLIQUID SAMPLE';
+    const note = document.createElement('p');
+    note.className = 'kl-empty';
+    note.textContent = levelCard.whales.partial ? 'Top 15 per period sampled; default perpetuals only; some accounts unavailable.'
+      : 'Top 15 accounts per period sampled; default perpetuals only.';
+    whales.append(whaleTitle, note);
+    for (const { period, whale } of matches) {
       const row = document.createElement('div');
       row.className = 'whale-row';
-      if (!whale) {
-        row.textContent = `${period === 'day' ? 'Daily' : 'Weekly'}: no matching position in sample.`;
-      } else {
-        const story = whaleStory(whale, period, levelCard.whales.time);
-        const text = document.createElement('p');
-        text.textContent = story;
-        const link = document.createElement('a');
-        link.href = `https://app.hyperliquid.xyz/explorer/address/${whale.address}`;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = 'View wallet ↗';
-        const copy = document.createElement('button');
-        copy.type = 'button';
-        copy.textContent = 'Copy story';
-        copy.addEventListener('click', async () => {
-          try {
-            await navigator.clipboard.writeText(story);
-            copy.textContent = 'Copied';
-          } catch (error) {
-            console.warn('Could not copy whale story', error);
-            copy.textContent = 'Copy unavailable; select text';
-          }
-        });
-        row.append(text, link, copy);
-      }
+      const story = whaleStory(whale, period, levelCard.whales.time, levelCard.whales.leaderboardTime);
+      const text = document.createElement('p');
+      text.textContent = story;
+      const link = document.createElement('a');
+      link.href = `https://app.hyperliquid.xyz/explorer/address/${whale.address}`;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'View wallet ↗';
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.textContent = 'Copy story';
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(story);
+          copy.textContent = 'Copied';
+        } catch (error) {
+          console.warn('Could not copy whale story', error);
+          copy.textContent = 'Copy unavailable; select text';
+        }
+      });
+      row.append(text, link, copy);
       whales.append(row);
     }
+    sections.push(whales);
   }
-  cardElement().replaceChildren(title, now, ...body, whales);
+  cardElement().replaceChildren(title, now, ...body, ...sections);
   cardElement().hidden = false;
   positionKeyLevelCard();
 }
@@ -399,7 +395,7 @@ async function showKeyLevelCard(row, pinned) {
   if (!item) return;
   if (levelCard.coin === coin && !levelCard.element?.hidden) { levelCard.pinned ||= pinned; return; }
   const request = ++levelCard.request;
-  Object.assign(levelCard, { coin, pinned, row, levels: [], loading: true, whales: null, whaleLoading: true, whaleError: false });
+  Object.assign(levelCard, { coin, pinned, row, levels: [], loading: true, whales: null });
   drawKeyLevelCard();
   loadKeyLevels(levelIds(item)).then(levels => {
     if (levelCard.request !== request) return;
@@ -409,11 +405,10 @@ async function showKeyLevelCard(row, pinned) {
   try {
     const whales = await loadWhales();
     if (levelCard.request !== request) return;
-    Object.assign(levelCard, { whales, whaleLoading: false });
+    levelCard.whales = whales;
   } catch (error) {
     console.warn('Whale data unavailable', error);
     if (levelCard.request !== request) return;
-    Object.assign(levelCard, { whaleLoading: false, whaleError: true });
   }
   drawKeyLevelCard();
 }

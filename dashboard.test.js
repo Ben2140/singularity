@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=13"/);
+  assert.match(html, /src="hyperliquid\.js\?v=14"/);
   assert.match(html, /src="key-levels\.js\?v=3"/);
-  assert.match(html, /src="whales\.js\?v=1"/);
+  assert.match(html, /src="whales\.js\?v=2"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=18"/);
   assert.match(html, /src="liquidations\.js\?v=11"/);
@@ -134,6 +134,44 @@ test('combines completed one-minute candles and makes partial results explicit',
   await pending;
   assert.match(element('#ticker-rows').innerHTML, />NEW</);
   assert.equal(element('#connection-state').textContent, 'PARTIAL DATA');
+});
+
+test('market card hides whales unless a sampled position matches the ticker', () => {
+  const elements = new Map();
+  function node() {
+    return {
+      children: [], style: {}, classList: { toggle() {} }, hidden: false,
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      setAttribute() {}, addEventListener() {}, querySelectorAll() { return []; }
+    };
+  }
+  function element(selector) {
+    if (!elements.has(selector)) {
+      const el = node();
+      if (selector === '#ticker-rows') delete el.children;
+      elements.set(selector, el);
+    }
+    return elements.get(selector);
+  }
+  const context = vm.createContext({
+    document: { querySelector: element, createElement: node, addEventListener() {}, body: node() },
+    window: { innerWidth: 1000, innerHeight: 1000, addEventListener() {} },
+    fetch: () => new Promise(() => {}), AbortSignal, console, setInterval() {}
+  });
+  for (const file of ['./key-levels.js', './whales.js', './hyperliquid.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
+  vm.runInContext(`latestItems.set('BTC', { coin: 'BTC', record: { price: 100 } });
+    Object.assign(levelCard, { coin: 'BTC', row: { getBoundingClientRect: () => ({left: 0, top: 0, bottom: 20}) }, levels: [], loading: false, whales: null });
+    drawKeyLevelCard()`, context);
+  const card = vm.runInContext('levelCard.element', context);
+  assert.equal(card.children.some(child => child.className === 'whale-section'), false, 'unavailable data is hidden');
+  vm.runInContext(`levelCard.whales = {time: Date.now(), accounts: [{address: '0x1111111111111111111111111111111111111111', day: 1, week: 0,
+    positions: [{coin: 'ETH', size: 2, value: 100, pnl: 10}]}]}; drawKeyLevelCard()`, context);
+  assert.equal(card.children.some(child => child.className === 'whale-section'), false, 'unmatched data is hidden');
+  vm.runInContext(`levelCard.whales.accounts[0].positions[0].coin = 'BTC'; drawKeyLevelCard()`, context);
+  const section = card.children.find(child => child.className === 'whale-section');
+  assert.ok(section, 'matching whale is visible');
+  assert.equal(section.children.filter(child => child.className === 'whale-row').length, 1, 'only matching periods are shown');
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
