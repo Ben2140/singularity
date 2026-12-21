@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { whaleCandidates, findWhale, whaleStory } = require('./whales.js');
+const { whaleSession, whaleCandidates, findWhale, whaleStory } = require('./whales.js');
 
 const address = number => `0x${number.toString(16).padStart(40, '0')}`;
 const row = (number, day, week) => ({
@@ -23,9 +23,10 @@ test('whale sample uses the most profitable daily and weekly leaderboard account
     { address: address(2), day: 50, week: 300, positions: [{ coin: 'BTC', size: -3, value: 750, pnl: 25 }] },
     { address: address(3), day: 999, week: 999, positions: [{ coin: 'ETH', size: 1 }] }
   ] };
-  assert.equal(findWhale(sample, 'BTC', 'day').address, address(1));
+  assert.equal(findWhale(sample, 'BTC', 'day').address, address(2), 'profitable position outranks higher account PnL with a losing position');
   assert.equal(findWhale(sample, 'BTC', 'week').address, address(2));
   assert.equal(findWhale(sample, 'SOL', 'day'), null);
+  assert.equal(findWhale({ accounts: [sample.accounts[0]] }, 'BTC', 'day'), null, 'losing positions are not highlighted');
   const story = whaleStory(findWhale(sample, 'BTC', 'week'), 'week', Date.UTC(2026, 0, 1));
   assert.match(story, /\$300 in weekly (?:Hyperliquid )?account PnL/);
   assert.match(story, /short (?:of|on) 3 \$BTC \(\$750\), with \$25 in unrealized profit/);
@@ -44,7 +45,8 @@ test('whale stories describe losses, entry prices and missing values without inv
   assert.match(story, /\$950K in unrealized loss/);
   assert.match(story, /Average entry: \$5\.95/);
   assert.match(story, /Estimated liquidation: \$4\.12/);
-  assert.match(story, /Position snapshot: 2026-01-02T00:00:00.000Z\nLeaderboard checked: 2026-01-01T00:00:00.000Z/);
+  assert.match(story, /Asia session snapshot: 2026-01-02T00:00:00.000Z\nLeaderboard checked: 2026-01-01T00:00:00.000Z/);
+  assert.match(story, /Positions and PnL may have changed; not a copy recommendation/);
   assert.doesNotMatch(story, /bought|sold|capitulated/);
   const missing = whaleStory({ ...trader, position: { coin: 'UNI', size: -0.00000001, value: null, pnl: null, entry: null } }, 'day', Date.UTC(2026, 0, 2));
   assert.match(missing, /0\.00000001 \$UNI/);
@@ -77,8 +79,22 @@ test('story wording rotates hourly while facts and links remain stable', () => {
   }
 });
 
-test('whale account failures are labeled and concurrent requests share a cached sample', async () => {
+test('session boundaries use UTC and roll over at midnight', () => {
+  for (const [time, name, start] of [
+    ['2026-12-21T07:59:59Z', 'Asia', '2026-12-21T00:00:00Z'],
+    ['2026-12-21T08:00:00Z', 'Europe', '2026-12-21T08:00:00Z'],
+    ['2026-12-21T14:00:00Z', 'US', '2026-12-21T14:00:00Z'],
+    ['2026-12-22T00:00:00Z', 'Asia', '2026-12-22T00:00:00Z']
+  ]) {
+    assert.deepEqual(whaleSession(Date.parse(time)), { name, start: Date.parse(start) });
+  }
+});
+
+test('session scans reuse cached data and refresh at the next boundary', async () => {
   let calls = 0, leaderboardCalls = 0;
+  let now = Date.parse('2026-12-21T07:55:00Z');
+  class Clock extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
+  const saved = new Map(), feedCache = { read: key => saved.get(key), write: (key, value) => saved.set(key, JSON.parse(JSON.stringify(value))) };
   const context = vm.createContext({
     fetch: async (url, options) => {
       calls++;
@@ -91,7 +107,7 @@ test('whale account failures are labeled and concurrent requests share a cached 
       if (user === address(2)) return { ok: false, status: 429 };
       return { ok: true, json: async () => ({ assetPositions: [{ position: { coin: 'BTC', szi: '2', positionValue: '100', unrealizedPnl: '3', entryPx: '45.1234', liquidationPx: '20', leverage: { type: 'cross', value: 10 } } }] }) };
     },
-    AbortSignal, console: { warn() {} }
+    AbortSignal, Date: Clock, feedCache, console: { warn() {} }
   });
   vm.runInContext(fs.readFileSync(require.resolve('./whales.js'), 'utf8'), context);
   const first = context.loadWhales(), second = context.loadWhales();
@@ -104,11 +120,46 @@ test('whale account failures are labeled and concurrent requests share a cached 
   assert.equal(context.findWhale(sample, 'BTC', 'day').position.entry, 45.1234);
   assert.equal(context.findWhale(sample, 'BTC', 'day').position.liquidation, 20);
   assert.equal(context.findWhale(sample, 'BTC', 'day').position.leverage, 10);
-  vm.runInContext('whaleCache.time -= WHALE_TTL + 1', context);
+  now += 4 * 60000;
+  assert.equal(await context.loadWhales(), sample);
+  assert.equal(calls, 3, 'no repeat scan within a session');
+  vm.runInContext('whaleCache = null', context);
+  assert.equal((await context.loadWhales()).session.name, 'Asia', 'persisted same-session snapshot is restored');
+  assert.equal(calls, 3);
+  now += 2 * 60000;
   const refreshed = await context.loadWhales();
-  assert.equal(leaderboardCalls, 1, 'position refresh reuses the larger leaderboard download');
-  assert.equal(calls, 5);
-  assert.equal(refreshed.leaderboardTime, sample.leaderboardTime);
+  assert.equal(refreshed.session.name, 'Europe');
+  assert.equal(leaderboardCalls, 2);
+  assert.equal(calls, 6, 'leaderboard and positions refresh at session change');
+  assert.notEqual(refreshed.leaderboardTime, sample.leaderboardTime);
+});
+
+test('a scan finishing after a session change cannot overwrite the new snapshot', async () => {
+  let now = Date.parse('2026-12-21T07:59:59Z'), release;
+  const pending = new Promise(resolve => { release = resolve; });
+  let requests = 0, saved;
+  class Clock extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } }
+  const context = vm.createContext({
+    fetch: async url => {
+      if (url.includes('leaderboard')) {
+        requests++;
+        if (requests === 1) await pending;
+        return { ok: true, json: async () => ({ leaderboardRows: [row(1, 10, 4)] }) };
+      }
+      return { ok: true, json: async () => ({ assetPositions: [] }) };
+    },
+    Date: Clock, AbortSignal, console: { warn() {} },
+    feedCache: { read: () => saved, write: (key, value) => { saved = value; } }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./whales.js'), 'utf8'), context);
+  const old = context.loadWhales();
+  now += 2000;
+  const current = await context.loadWhales();
+  assert.equal(current.session.name, 'Europe');
+  release();
+  await assert.rejects(old, /Market session changed/);
+  assert.equal(saved.session.name, 'Europe');
+  assert.equal(await context.loadWhales(), current);
 });
 
 test('failed whale requests retry after the cooldown', async () => {

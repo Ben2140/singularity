@@ -3,11 +3,16 @@
 const WHALE_LEADERBOARD = 'https://stats-data.hyperliquid.xyz/Mainnet/leaderboard';
 const WHALE_INFO = 'https://api.hyperliquid.xyz/info';
 const WHALE_SAMPLE_LIMIT = 15;
-const WHALE_TTL = 5 * 60000;
-const WHALE_LEADERBOARD_TTL = 30 * 60000;
 const WHALE_FAILURE_TTL = 60000;
+const WHALE_CACHE_KEY = 'wickbreaker-whale-session-v1';
 let whaleCache = null;
-let whaleLeaderboardCache = null;
+
+function whaleSession(now = Date.now()) {
+  const date = new Date(now), hour = date.getUTCHours();
+  const start = hour >= 14 ? 14 : hour >= 8 ? 8 : 0;
+  return { name: start === 14 ? 'US' : start === 8 ? 'Europe' : 'Asia',
+    start: Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), start) };
+}
 
 function whaleNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -40,22 +45,13 @@ async function whaleJSON(url, options = {}) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
-function loadWhaleLeaderboard() {
-  if (whaleLeaderboardCache && Date.now() - whaleLeaderboardCache.time < WHALE_LEADERBOARD_TTL) return whaleLeaderboardCache.promise;
-  const entry = { time: Date.now() };
-  entry.promise = (async () => {
-    const data = await whaleJSON(WHALE_LEADERBOARD);
-    const rows = Array.isArray(data) ? data : data?.leaderboardRows || data?.rows;
-    if (!Array.isArray(rows) || !rows.length) throw new Error('Leaderboard has no account rows');
-    const candidates = whaleCandidates(rows);
-    if (!candidates.length) throw new Error('Leaderboard has no profitable daily or weekly accounts');
-    return { candidates, time: Date.now() };
-  })().catch(error => {
-    if (whaleLeaderboardCache === entry) whaleLeaderboardCache = null;
-    throw error;
-  });
-  whaleLeaderboardCache = entry;
-  return entry.promise;
+async function loadWhaleLeaderboard() {
+  const data = await whaleJSON(WHALE_LEADERBOARD);
+  const rows = Array.isArray(data) ? data : data?.leaderboardRows || data?.rows;
+  if (!Array.isArray(rows) || !rows.length) throw new Error('Leaderboard has no account rows');
+  const candidates = whaleCandidates(rows);
+  if (!candidates.length) throw new Error('Leaderboard has no profitable daily or weekly accounts');
+  return { candidates, time: Date.now() };
 }
 async function loadWhaleSample() {
   const { candidates, time: leaderboardTime } = await loadWhaleLeaderboard();
@@ -78,7 +74,7 @@ async function loadWhaleSample() {
             entry: whaleNumber(position.entryPx), liquidation: whaleNumber(position.liquidationPx),
             leverage: whaleNumber(position.leverage?.value)
           }));
-        accounts.push({ ...candidate, positions });
+        accounts.push({ ...candidate, positions, snapshotTime: Date.now() });
       } catch (error) {
         failures++;
         console.warn('Whale account unavailable', error);
@@ -89,9 +85,21 @@ async function loadWhaleSample() {
   return { accounts, partial: failures > 0, time: Date.now(), leaderboardTime };
 }
 function loadWhales() {
-  if (whaleCache && Date.now() - whaleCache.time < (whaleCache.failed ? WHALE_FAILURE_TTL : WHALE_TTL)) return whaleCache.promise;
-  const entry = { time: Date.now() };
-  entry.promise = loadWhaleSample().catch(error => {
+  const session = whaleSession();
+  if (whaleCache && whaleCache.start === session.start
+    && (!whaleCache.failed || Date.now() - whaleCache.time < WHALE_FAILURE_TTL)) return whaleCache.promise;
+  const cached = typeof feedCache !== 'undefined' ? feedCache.read(WHALE_CACHE_KEY) : null;
+  if (validWhaleSnapshot(cached, session)) {
+    whaleCache = { start: session.start, promise: Promise.resolve(cached) };
+    return whaleCache.promise;
+  }
+  const entry = { start: session.start, time: Date.now() };
+  entry.promise = loadWhaleSample().then(sample => {
+    if (whaleSession().start !== session.start) throw new Error('Market session changed during scan');
+    const snapshot = { ...sample, session };
+    if (typeof feedCache !== 'undefined') feedCache.write(WHALE_CACHE_KEY, snapshot);
+    return snapshot;
+  }).catch(error => {
     entry.failed = true;
     entry.time = Date.now();
     throw error;
@@ -99,11 +107,25 @@ function loadWhales() {
   whaleCache = entry;
   return entry.promise;
 }
+function validWhaleSnapshot(sample, session) {
+  if (!sample || sample.session?.start !== session.start || sample.session?.name !== session.name
+    || !Number.isFinite(sample.time) || sample.time < session.start || sample.time > Date.now()
+    || !Number.isFinite(sample.leaderboardTime) || sample.leaderboardTime < session.start
+    || sample.leaderboardTime > sample.time || typeof sample.partial !== 'boolean'
+    || !Array.isArray(sample.accounts) || sample.accounts.length > 2 * WHALE_SAMPLE_LIMIT) return false;
+  return sample.accounts.every(account => typeof account?.address === 'string' && /^0x[a-f\d]{40}$/i.test(account.address)
+    && [account.day, account.week].every(value => value === null || Number.isFinite(value))
+    && Number.isFinite(account.snapshotTime) && account.snapshotTime >= session.start && account.snapshotTime <= sample.time
+    && Array.isArray(account.positions) && account.positions.every(position =>
+      typeof position?.coin === 'string' && Number.isFinite(position.size)
+      && [position.value, position.pnl, position.entry, position.liquidation, position.leverage]
+        .every(value => value === null || Number.isFinite(value))));
+}
 function findWhale(sample, coin, period) {
   const candidates = sample.accounts.filter(account => account[period] > 0)
     .map(account => ({ ...account, position: account.positions.find(position => position.coin === coin) }))
-    .filter(account => account.position);
-  return candidates.sort((a, b) => b[period] - a[period])[0] || null;
+    .filter(account => account.position && account.position.pnl > 0);
+  return candidates.sort((a, b) => b.position.pnl - a.position.pnl || b[period] - a[period] || a.address.localeCompare(b.address))[0] || null;
 }
 function whaleMoney(value) {
   if (!Number.isFinite(value)) return null;
@@ -135,12 +157,13 @@ function whaleStoryParts(whale, period, time, leaderboardTime = time) {
   const positionPnl = pnl ? position.pnl > 0 ? `, with ${pnl} in unrealized profit`
     : position.pnl < 0 ? `, with ${pnl} in unrealized loss` : ', with $0 unrealized PnL' : '';
   const positionText = [
-    `The wallet currently holds a ${leverage}${position.size > 0 ? 'long' : 'short'} of ${size} $${position.coin}${positionValue}${positionPnl}.`,
-    `Its current position is a ${leverage}${position.size > 0 ? 'long' : 'short'} on ${size} $${position.coin}${positionValue}${positionPnl}.`,
-    `The trader currently holds ${size} $${position.coin}${positionValue} in a ${leverage}${position.size > 0 ? 'long' : 'short'}${positionPnl}.`
+    `At the snapshot, the wallet held a ${leverage}${position.size > 0 ? 'long' : 'short'} of ${size} $${position.coin}${positionValue}${positionPnl}.`,
+    `Its position at the snapshot was a ${leverage}${position.size > 0 ? 'long' : 'short'} on ${size} $${position.coin}${positionValue}${positionPnl}.`,
+    `At the snapshot, the trader held ${size} $${position.coin}${positionValue} in a ${leverage}${position.size > 0 ? 'long' : 'short'}${positionPnl}.`
   ][variant];
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
-  const times = `Position snapshot: ${new Date(time).toISOString()}\nLeaderboard checked: ${new Date(leaderboardTime).toISOString()}`;
+  const session = whaleSession(time);
+  const times = `${session.name} session snapshot: ${new Date(time).toISOString()}\nLeaderboard checked: ${new Date(leaderboardTime).toISOString()}\nPositions and PnL may have changed; not a copy recommendation.`;
   const walletUrl = `https://arkm.com/explorer/address/${whale.address}`;
   const referralUrl = 'https://hyperdash.com/join/benanh';
   return { address, performance, positionText, details, times, walletUrl, referralUrl };
@@ -151,4 +174,4 @@ function whaleStory(whale, period, time, leaderboardTime = time) {
     `Wallet: ${walletUrl}\nHyperdash referral: ${referralUrl}`].filter(Boolean).join('\n\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { whaleCandidates, findWhale, whaleStoryParts, whaleStory, loadWhales };
+if (typeof module !== 'undefined') module.exports = { whaleSession, whaleCandidates, findWhale, whaleStoryParts, whaleStory, loadWhales };

@@ -351,14 +351,13 @@ function drawKeyLevelCard() {
     whaleTitle.textContent = 'SMART TRADERS · HYPERLIQUID SAMPLE';
     const note = document.createElement('p');
     note.className = 'kl-empty';
-    note.textContent = levelCard.whales.partial ? 'Top 15 per period sampled; default perpetuals only; some accounts unavailable.'
-      : 'Top 15 accounts per period sampled; default perpetuals only.';
+    note.textContent = `${levelCard.whales.session?.name || 'Current'} session snapshot · top 15 per period sampled · profitable positions only · not a copy recommendation${levelCard.whales.partial ? ' · some accounts unavailable' : ''}. Positions may have changed.`;
     whales.append(whaleTitle, note);
     for (const { period, whale } of matches) {
       const row = document.createElement('div');
       row.className = 'whale-row';
-      const story = whaleStory(whale, period, levelCard.whales.time, levelCard.whales.leaderboardTime);
-      const parts = whaleStoryParts(whale, period, levelCard.whales.time, levelCard.whales.leaderboardTime);
+      const story = whaleStory(whale, period, whale.snapshotTime || levelCard.whales.time, levelCard.whales.leaderboardTime);
+      const parts = whaleStoryParts(whale, period, whale.snapshotTime || levelCard.whales.time, levelCard.whales.leaderboardTime);
       const heading = document.createElement('p');
       const link = document.createElement('a');
       link.href = parts.referralUrl;
@@ -432,6 +431,19 @@ async function showKeyLevelCard(row, pinned) {
   }
   drawKeyLevelCard();
 }
+async function refreshWhaleSession() {
+  if (typeof loadWhales !== 'function' || document.visibilityState === 'hidden') return;
+  if (levelCard.whales?.session && levelCard.whales.session.start !== whaleSession().start) {
+    levelCard.whales = null;
+    if (levelCard.coin && levelCard.element && !levelCard.element.hidden) drawKeyLevelCard();
+  }
+  try {
+    const snapshot = await loadWhales();
+    if (snapshot.session.start !== whaleSession().start || !levelCard.coin || levelCard.whales === snapshot) return;
+    levelCard.whales = snapshot;
+    if (levelCard.element && !levelCard.element.hidden) drawKeyLevelCard();
+  } catch (error) { console.warn('Session trader scan unavailable; retrying', error); }
+}
 const tickerRows = $('#ticker-rows');
 tickerRows.addEventListener('mouseover', event => { const row = event.target.closest?.('tr'); if (row && !levelCard.pinned) showKeyLevelCard(row, false); });
 tickerRows.addEventListener('mouseleave', event => { if (!levelCard.pinned && !levelCard.element?.contains(event.relatedTarget)) hideKeyLevelCard(); });
@@ -449,10 +461,12 @@ function updateClock() {
 }
 updateClock();
 refreshMarkets();
+refreshWhaleSession();
 startLivePrices();
 setInterval(updateClock, 1000);
 setInterval(() => { if (document.visibilityState !== 'hidden') renderMarkets(); }, 15000);
 setInterval(() => { if (document.visibilityState !== 'hidden') refreshMarkets(); }, REFRESH_MS);
+setInterval(refreshWhaleSession, MINUTE_MS);
 setInterval(() => { if (document.visibilityState !== 'hidden') liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 45000) reconnect(); }); }, 15000);
 let marketResumeTimer;
 document.addEventListener('visibilitychange', () => {
@@ -463,5 +477,6 @@ document.addEventListener('visibilitychange', () => {
     liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 15000) reconnect(); });
     marketSuspended = false;
     refreshMarkets();
+    refreshWhaleSession();
   }, 500);
 });
