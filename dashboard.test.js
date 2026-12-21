@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=19"/);
+  assert.match(html, /src="hyperliquid\.js\?v=20"/);
   assert.match(html, /src="key-levels\.js\?v=3"/);
-  assert.match(html, /src="whales\.js\?v=7"/);
+  assert.match(html, /src="whales\.js\?v=8"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=19"/);
   assert.match(html, /src="liquidations\.js\?v=12"/);
@@ -206,19 +206,19 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   vm.runInContext(`levelCard.whales.accounts[0].positions[0].coin = 'BTC'; drawKeyLevelCard()`, context);
   const section = card.children.find(child => child.className === 'whale-section');
   assert.ok(section, 'matching whale is visible');
+  assert.equal(section.children[0].textContent, 'SMART TRADERS');
   assert.equal(section.children.filter(child => child.className === 'whale-row').length, 1, 'only matching periods are shown');
   const whaleRow = section.children.find(child => child.className === 'whale-row');
   const link = whaleRow.children[0].children[1];
   assert.equal(link.textContent, '0x111111...11111');
   assert.equal(link.href, 'https://hyperdash.com/join/benanh');
   assert.equal(link.attributes['aria-label'], '0x111111...11111 · Hyperdash referral signup');
-  assert.equal(whaleRow.children[2].children[0].href, 'https://arkm.com/explorer/address/0x1111111111111111111111111111111111111111');
-  const copy = whaleRow.children[2].children[1];
+  const copy = whaleRow.children[2].children[0];
+  assert.equal(whaleRow.children[2].children.length, 1, 'no Arkham wallet link is shown');
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
   assert.match(copied, /^SMART TRADERS\n\nSmart trader 0x111111\.\.\.11111/);
-  assert.match(copied, /https:\/\/arkm.com\/explorer\/address\/0x1111111111111111111111111111111111111111/);
-  assert.doesNotMatch(copied, /Hyperdash referral:|Leaderboard checked:|session snapshot:/);
+  assert.doesNotMatch(copied, /arkm\.com|Hyperdash referral:|Leaderboard checked:|session snapshot:/);
   assert.equal(copy.attributes['aria-label'], 'Story copied');
   let rich;
   context.Blob = Blob;
@@ -226,7 +226,13 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   context.navigator.clipboard.write = async items => { rich = items[0].data; };
   await copy.handlers.click();
   assert.match(await rich['text/html'].text(), /Smart trader <a href="https:\/\/hyperdash.com\/join\/benanh">0x111111\.\.\.11111<\/a>/);
+  assert.doesNotMatch(await rich['text/html'].text(), /arkm\.com/);
   assert.equal(await rich['text/plain'].text(), copied);
+  vm.runInContext(`levelCard.whales.accounts[0].week = 10; drawKeyLevelCard()`, context);
+  assert.equal(card.children.find(child => child.className === 'whale-section').children.filter(child => child.className === 'whale-row').length, 1, 'one wallet is never shown twice');
+  vm.runInContext(`levelCard.whales.accounts.push({address: '0x2222222222222222222222222222222222222222', day: 0, week: 5, positions: [{coin: 'BTC', size: 2, value: 100, pnl: 5}]}); drawKeyLevelCard()`, context);
+  const stories = card.children.find(child => child.className === 'whale-section').children.filter(child => child.className === 'whale-row');
+  assert.deepEqual(stories.map(row => row.children[0].children[1].textContent), ['0x111111...11111', '0x222222...22222']);
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
