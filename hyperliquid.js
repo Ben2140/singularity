@@ -14,6 +14,7 @@ const sources = {
 };
 let refreshing = false;
 let topKey = '';
+let currentMarketTopAssets = [];
 let latestItems = new Map();
 
 function escapeHTML(value) {
@@ -175,9 +176,11 @@ function renderMarkets() {
   const all = [...combined.values()].sort((a, b) => b.count - a.count || a.coin.localeCompare(b.coin));
   latestItems = new Map(all.map(item => [item.coin, item]));
   const top = all.slice(0, DISPLAY_LIMIT).map(item => item.coin);
-  if (top.length && top.join(',') !== topKey) {
+  if (top.join(',') !== topKey) {
     topKey = top.join(',');
-    if (typeof onTopAssets === 'function') onTopAssets(top);
+    currentMarketTopAssets = top;
+    if (top.length && typeof onTopAssets === 'function') onTopAssets(top);
+    if (typeof onTopLiquidationAssets === 'function') onTopLiquidationAssets(top);
   }
   const visible = all.slice(0, DISPLAY_LIMIT);
   patchRows($('#ticker-rows'), visible.map(item => {

@@ -10,12 +10,12 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=20"/);
-  assert.match(html, /src="key-levels\.js\?v=3"/);
+  assert.match(html, /src="hyperliquid\.js\?v=21"/);
+  assert.match(html, /src="key-levels\.js\?v=4"/);
   assert.match(html, /src="whales\.js\?v=8"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=19"/);
-  assert.match(html, /src="liquidations\.js\?v=12"/);
+  assert.match(html, /src="liquidations\.js\?v=13"/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
   assert.doesNotMatch(html, /BREAKING · LATEST FIRST/);
@@ -37,7 +37,7 @@ test('combines completed one-minute candles and makes partial results explicit',
     return elements.get(selector);
   }
   let failBinance = false, failBuilder = false;
-  const topCalls = [];
+  const topCalls = [], liqTopCalls = [];
   const context = vm.createContext({
     document: { querySelector: element, addEventListener() {} },
     fetch: async (url, options) => {
@@ -76,7 +76,8 @@ test('combines completed one-minute candles and makes partial results explicit',
         : Array.from({ length: 15 }, (_, i) => ({ n: request.req.coin === 'BTC' ? 8 : request.req.coin === 'xyz:TSLA' ? 20 : 3, t: request.req.startTime + i * 60000 })) };
     },
     AbortSignal, URL, console, setInterval(callback) { intervals.push(callback); },
-    onTopAssets(symbols) { topCalls.push(symbols); }
+    onTopAssets(symbols) { topCalls.push(symbols); },
+    onTopLiquidationAssets(symbols) { liqTopCalls.push(symbols); }
   });
   vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
@@ -90,6 +91,7 @@ test('combines completed one-minute candles and makes partial results explicit',
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /ticks-cell/);
   assert.equal((element('#ticker-rows').innerHTML.match(/>TSLA<\/b>/g) || []).length, 1);
   assert.equal(topCalls.at(-1).join(), 'BTC,TSLA,ETH');
+  assert.equal(liqTopCalls.at(-1).join(), 'BTC,TSLA,ETH');
   assert.match(element('#ticker-rows').innerHTML, /cryptocurrency-icons@master\/32\/color\/btc\.png/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /class="rank"|PERP/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /HL MARK|BIN LAST|exchange-detail/);
@@ -102,6 +104,7 @@ test('combines completed one-minute candles and makes partial results explicit',
   vm.runInContext('Object.values(sources).forEach(source => source.records.forEach(record => record.end -= 7 * MINUTE_MS)); renderMarkets()', context);
   assert.equal(element('#ticker-rows').innerHTML, '', 'stale windows are not displayed');
   assert.equal(element('#connection-state').textContent, 'UNAVAILABLE');
+  assert.equal(liqTopCalls.at(-1).length, 0, 'liquidations stop when market rankings expire');
   failBuilder = true;
   await vm.runInContext('refreshMarkets()', context);
   assert.match(element('#market-status').textContent, /Hyperliquid: PARTIAL 2\/2 scanned/);
@@ -123,6 +126,7 @@ test('combines completed one-minute candles and makes partial results explicit',
   assert.match(element('#ticker-rows').innerHTML, /COIN10/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /COIN11/);
   assert.equal(topCalls.at(-1).length, 11, 'news receives all displayed tickers');
+  assert.equal(liqTopCalls.at(-1).join(), topCalls.at(-1).join(), 'liquidations use the displayed top tickers');
 
   let finishBinance;
   context.pendingBinance = new Promise(resolve => { finishBinance = resolve; });
@@ -542,6 +546,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
+  context.onTopLiquidationAssets(['TSLA', 'ETH', 'BTC']);
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
 
   const bitget = sockets.find((socket) => socket.url.includes('bitget')), bybit = sockets.find((socket) => socket.url.includes('bybit'));
@@ -599,6 +604,7 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
       WebSocket: class { addEventListener() {} }, fetch: async () => { throw new Error('offline'); }
     });
     for (const file of ['./feed-cache.js', './arcade/events.js', './liquidations.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
+    context.onTopLiquidationAssets(['HYPE', 'ETH', 'BTC', 'SOL', ...Array.from({ length: 12 }, (_, i) => `COIN${i}`)]);
     return { context, elements, buttons };
   }
   const first = launch();
@@ -738,6 +744,7 @@ test('hyperliquid liquidations split into small fills are summed and reported on
   vm.runInContext(fs.readFileSync(require.resolve('./arcade/events.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./liquidations.js'), 'utf8'), context);
+  context.onTopLiquidationAssets(['META']);
   for (let i = 0; i < 10; i++) await new Promise(setImmediate);
   const hl = sockets.find((socket) => socket.url.includes('hyperliquid'));
   hl.handlers.open();
@@ -759,6 +766,7 @@ function liquidationContext(extra = {}) {
     fetch: async () => { throw new Error('offline'); }, ...extra
   });
   for (const file of ['./feed-cache.js', './arcade/events.js', './key-levels.js', './liquidations.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
+  context.onTopLiquidationAssets(['BTC', 'ETH', 'SOL', 'XAU']);
   return context;
 }
 
@@ -782,6 +790,55 @@ test('liquidation rate labels a single hot ticker, the whole market, or low vola
     'other tickers do not affect the named ticker direction');
   assert.equal(run([...longs, ...shorts], 'Bitget').side, null, 'filtered-out events do not affect the label');
   assert.equal(run(broad).side, null, 'market-wide high volatility has no ticker direction');
+});
+
+test('liquidations follow the current top tickers including restored rows and volatility', () => {
+  const elements = new Map(), storage = new Map(), now = Date.now();
+  const cached = { exchange: 'Bybit', symbol: 'ETHUSDT', coin: 'ETH', side: 'LONG', price: 2500, notional: 20000, time: now };
+  storage.set('wickbreaker-liquidations-v1', JSON.stringify([cached]));
+  const node = () => ({ textContent: '', children: [], classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; }, addEventListener() {}, setAttribute() {} });
+  const context = liquidationContext({
+    document: { addEventListener() {}, querySelector: key => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => [], createElement: node },
+    localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) }
+  });
+  context.onTopLiquidationAssets([]);
+  assert.equal(elements.get('#liq-volatility').textContent, 'WAITING FOR TOP TICKERS');
+  context.addLiquidation({ ...cached, symbol: 'BTCUSDT', coin: 'BTC' });
+  assert.equal(vm.runInContext('liqState.rows.length', context), 0);
+  context.onTopLiquidationAssets(['ETH']);
+  assert.equal(vm.runInContext('liqState.rows[0].coin', context), 'ETH', 'matching cached events appear once rankings load');
+  context.onTopLiquidationAssets(['BTC']);
+  assert.equal(elements.get('#liquidation-list').children.length, 1, 'empty-state message replaces unmatched cache');
+  assert.match(elements.get('#liquidation-list').children[0].textContent, /No top-ticker/);
+  for (let i = 0; i < 4; i++) context.addLiquidation({ ...cached, symbol: 'BTCUSDT', coin: 'BTC', time: now - i });
+  context.addLiquidation(cached);
+  assert.equal(vm.runInContext('liqState.rows.length', context), 4, 'off-list events are ignored');
+  assert.equal(elements.get('#liq-volatility').textContent, 'HIGH VOLATILITY ON $BTC');
+  context.onTopLiquidationAssets(['ETH']);
+  assert.equal(elements.get('#liq-volatility').textContent, 'LOW VOLATILITY', 'old ticker cannot influence volatility');
+  assert.equal(vm.runInContext('liqState.rows.some(row => row.coin === "BTC")', context), false);
+  context.addLiquidation({ ...cached, time: now + 1 });
+  assert.equal(vm.runInContext('liqState.rows[0].coin', context), 'ETH');
+  context.onTopLiquidationAssets([]);
+  assert.equal(elements.get('#liq-volatility').textContent, 'WAITING FOR TOP TICKERS');
+});
+
+test('new high and low level markers have distinct directions and colors', () => {
+  const node = () => ({ children: [], append(...items) { this.children.push(...items); } });
+  const context = liquidationContext({ document: { addEventListener() {}, querySelector: () => ({ textContent: '', classList: { toggle() {} }, replaceChildren() {} }), querySelectorAll: () => [], createElement: node } });
+  const event = { exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 100, notional: 10000, time: Date.now() };
+  for (const [label, marker, name] of [['New Daily/Weekly High', '▲', 'high'], ['New Daily/Weekly Low', '▼', 'low'], ['Daily Low', '📌', null]]) {
+    const row = context.liqRow({ ...event, keyLevel: `Key Levels: ${label} at $100` }, false);
+    const pin = row.children[1].children[0];
+    assert.equal(pin.textContent, marker);
+    assert.equal(pin.className, `liq-level-pin${name ? ` ${name}` : ''}`);
+  }
+  const cached = context.liqCachedRows([{ ...event, keyLevel: 'Key Levels: New Daily/New Weekly High at $100' }]);
+  assert.equal(cached[0].keyLevel, 'Key Levels: New Daily/Weekly High at $100');
+  assert.equal(context.liqRow(cached[0], false).children[1].children[0].textContent, '▲');
+  const css = fs.readFileSync(require.resolve('./dashboard.css'), 'utf8');
+  assert.match(css, /\.liq-level-pin\.high\{color:var\(--lime\)\}/);
+  assert.match(css, /\.liq-level-pin\.low\{color:#ff8a7a\}/);
 });
 
 test('volatility label updates its full text color and clears it on a tie', () => {
@@ -862,7 +919,10 @@ test('key levels cluster levels sharing a price and ignore distant ones', () => 
   assert.equal(get('Weekend', 'High'), undefined, 'an incomplete weekend is not reported');
   assert.equal(matchKeyLevels(95.05, levels).text, 'Key Levels: Daily/Weekly Low at $95.00');
   assert.equal(matchKeyLevels(104, levels), null);
-  assert.equal(matchKeyLevels(111, extendKeyLevels(levels, 111)).text, 'Key Levels: New Daily/New Weekly High at $111');
+  assert.equal(matchKeyLevels(111, extendKeyLevels(levels, 111)).text, 'Key Levels: New Daily/Weekly High at $111');
+  assert.equal(matchKeyLevels(90, extendKeyLevels(levels, 90)).text, 'Key Levels: New Daily/Weekly Low at $90.00');
+  assert.equal(matchKeyLevels(100, [{ scope: 'Daily', kind: 'High', value: 100, isNew: true }, { scope: 'Weekly', kind: 'High', value: 100 }]).text,
+    'Key Levels: New Daily High / Weekly High at $100');
   assert.equal(matchKeyLevels(106, extendKeyLevels(levels, 106)).text, 'Key Level: New Daily High at $106');
   assert.equal(extendKeyLevels(levels, 110).find((level) => level.scope === 'Weekly' && level.kind === 'High').isNew, undefined);
 });
