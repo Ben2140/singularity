@@ -63,9 +63,11 @@ function liqVolatility(log, now = Date.now(), exchange = 'all') {
   const recent = log.filter((entry) => now - entry.time <= LIQ_VOL_WINDOW_MS && (exchange === 'all' || entry.exchange === exchange));
   const perCoin = new Map();
   for (const entry of recent) {
-    const item = perCoin.get(entry.coin) || { coin: entry.coin, count: 0, notional: 0 };
+    const item = perCoin.get(entry.coin) || { coin: entry.coin, count: 0, notional: 0, longs: 0, shorts: 0 };
     item.count++;
     item.notional += entry.notional;
+    if (entry.side === 'LONG') item.longs++;
+    if (entry.side === 'SHORT') item.shorts++;
     perCoin.set(entry.coin, item);
   }
   const hot = [...perCoin.values()].filter((item) => item.count >= LIQ_VOL_HIGH_COIN.count || item.notional >= LIQ_VOL_HIGH_COIN.notional)
@@ -75,14 +77,18 @@ function liqVolatility(log, now = Date.now(), exchange = 'all') {
   const marketHigh = recent.length >= LIQ_VOL_HIGH_MARKET.count || total >= LIQ_VOL_HIGH_MARKET.notional;
   // A ticker only gets named when it drives the move; otherwise the market as a whole is volatile.
   const dominant = hot && (hot.notional >= total * 0.5 || !marketHigh);
-  return { level: hot || marketHigh ? 'HIGH' : 'LOW', coin: dominant ? hot.coin : null, perMinute, count: recent.length, notional: total };
+  const side = dominant && hot.longs !== hot.shorts ? hot.longs > hot.shorts ? 'LONG' : 'SHORT' : null;
+  return { level: hot || marketHigh ? 'HIGH' : 'LOW', coin: dominant ? hot.coin : null, side, perMinute, count: recent.length, notional: total };
 }
-function liqVolatilityText() {
-  const { level, coin } = liqVolatility(liqLog, Date.now(), liqState.filter);
+function liqVolatilityText({ level, coin } = liqVolatility(liqLog, Date.now(), liqState.filter)) {
   return `${level} VOLATILITY${coin ? ` ON $${coin}` : ''}`;
 }
 function liqRender(newKey) {
-  liqDom('#liq-volatility').textContent = liqVolatilityText();
+  const volatility = liqVolatility(liqLog, Date.now(), liqState.filter);
+  const label = liqDom('#liq-volatility');
+  label.textContent = liqVolatilityText(volatility);
+  label.classList.toggle('long', volatility.side === 'LONG');
+  label.classList.toggle('short', volatility.side === 'SHORT');
   const visible = liqState.rows.filter((row) => liqState.filter === 'all' || row.exchange === liqState.filter).slice(0, LIQ_LIMIT);
   const list = liqDom('#liquidation-list');
   const keys = JSON.stringify([liqState.filter, ...visible.map((row) => [liqKey(row), row.keyLevel || ''])]);
@@ -173,7 +179,7 @@ function addLiquidation(event) {
   liqState.rows.push(event);
   liqState.rows = liqLimitRows(liqState.rows);
   if (!event.imminent) {
-    liqLog.push({ exchange: event.exchange, coin: event.coin, notional: event.notional, time: Date.now() });
+    liqLog.push({ exchange: event.exchange, coin: event.coin, side: event.side, notional: event.notional, time: Date.now() });
     while (liqLog.length && Date.now() - liqLog[0].time > LIQ_VOL_WINDOW_MS) liqLog.shift();
   }
   liqPersist();
