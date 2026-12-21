@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=18"/);
+  assert.match(html, /src="hyperliquid\.js\?v=19"/);
   assert.match(html, /src="key-levels\.js\?v=3"/);
-  assert.match(html, /src="whales\.js\?v=4"/);
+  assert.match(html, /src="whales\.js\?v=7"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=19"/);
   assert.match(html, /src="liquidations\.js\?v=12"/);
@@ -138,6 +138,36 @@ test('combines completed one-minute candles and makes partial results explicit',
   assert.equal(element('#connection-state').textContent, 'PARTIAL DATA');
 });
 
+test('session scan starts without a hover and pauses in hidden tabs', async () => {
+  const elements = new Map(), intervals = [];
+  let scans = 0;
+  const element = selector => {
+    if (!elements.has(selector)) elements.set(selector, {
+      textContent: '', innerHTML: '', classList: { toggle() {} },
+      addEventListener() {}, querySelectorAll() { return []; }
+    });
+    return elements.get(selector);
+  };
+  const document = { querySelector: element, visibilityState: 'visible', addEventListener() {} };
+  const context = vm.createContext({
+    document, fetch: () => new Promise(() => {}), AbortSignal, console,
+    loadWhales: async () => { scans++; return { session: { start: 1 } }; },
+    whaleSession: () => ({ start: 1 }),
+    setInterval(callback) { intervals.push(callback); }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
+  await new Promise(setImmediate);
+  assert.equal(scans, 1, 'scans when the dashboard opens');
+  document.visibilityState = 'hidden';
+  const scanner = intervals.find(callback => callback.name === 'refreshWhaleSession');
+  assert.ok(scanner, 'session scan is scheduled');
+  await scanner();
+  assert.equal(scans, 1, 'hidden tabs do not start scans');
+  document.visibilityState = 'visible';
+  await scanner();
+  assert.equal(scans, 2, 'visible tabs check for a new session');
+});
+
 test('market card hides unmatched whales and copies a linked trader story', async () => {
   const elements = new Map();
   let copied = '';
@@ -180,14 +210,23 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   const whaleRow = section.children.find(child => child.className === 'whale-row');
   const link = whaleRow.children[0].children[1];
   assert.equal(link.textContent, '0x111111...11111');
-  assert.equal(link.href, 'https://arkm.com/explorer/address/0x1111111111111111111111111111111111111111');
+  assert.equal(link.href, 'https://hyperdash.com/join/benanh');
+  assert.equal(link.attributes['aria-label'], '0x111111...11111 · Hyperdash referral signup');
+  assert.equal(whaleRow.children[2].children[0].href, 'https://arkm.com/explorer/address/0x1111111111111111111111111111111111111111');
   const copy = whaleRow.children[2].children[1];
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
-  assert.match(copied, /Smart trader 0x111111\.\.\.11111/);
+  assert.match(copied, /^SMART TRADERS\n\nSmart trader 0x111111\.\.\.11111/);
   assert.match(copied, /https:\/\/arkm.com\/explorer\/address\/0x1111111111111111111111111111111111111111/);
-  assert.match(copied, /Hyperdash referral: https:\/\/hyperdash.com\/join\/benanh/);
+  assert.doesNotMatch(copied, /Hyperdash referral:|Leaderboard checked:|session snapshot:/);
   assert.equal(copy.attributes['aria-label'], 'Story copied');
+  let rich;
+  context.Blob = Blob;
+  context.ClipboardItem = class { constructor(data) { this.data = data; } };
+  context.navigator.clipboard.write = async items => { rich = items[0].data; };
+  await copy.handlers.click();
+  assert.match(await rich['text/html'].text(), /Smart trader <a href="https:\/\/hyperdash.com\/join\/benanh">0x111111\.\.\.11111<\/a>/);
+  assert.equal(await rich['text/plain'].text(), copied);
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {

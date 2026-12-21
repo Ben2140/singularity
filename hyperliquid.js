@@ -351,29 +351,29 @@ function drawKeyLevelCard() {
     whaleTitle.textContent = 'SMART TRADERS · HYPERLIQUID SAMPLE';
     const note = document.createElement('p');
     note.className = 'kl-empty';
-    note.textContent = levelCard.whales.partial ? 'Top 15 per period sampled; default perpetuals only; some accounts unavailable.'
-      : 'Top 15 accounts per period sampled; default perpetuals only.';
+    note.textContent = `${levelCard.whales.session?.name || 'Current'} session snapshot · top 15 per period sampled · profitable positions only · not a copy recommendation${levelCard.whales.partial ? ' · some accounts unavailable' : ''}. Positions may have changed.`;
     whales.append(whaleTitle, note);
     for (const { period, whale } of matches) {
       const row = document.createElement('div');
       row.className = 'whale-row';
-      const story = whaleStory(whale, period, levelCard.whales.time, levelCard.whales.leaderboardTime);
-      const parts = whaleStoryParts(whale, period, levelCard.whales.time, levelCard.whales.leaderboardTime);
+      const story = whaleStory(whale, period, whale.snapshotTime || levelCard.whales.time);
+      const parts = whaleStoryParts(whale, period, whale.snapshotTime || levelCard.whales.time);
       const heading = document.createElement('p');
       const link = document.createElement('a');
-      link.href = parts.walletUrl;
+      link.href = parts.referralUrl;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      link.title = whale.address;
+      link.title = `${whale.address} · Hyperdash referral (signup)`;
+      link.setAttribute('aria-label', `${parts.address} · Hyperdash referral signup`);
       link.textContent = parts.address;
       heading.append('Smart trader ', link, parts.performance);
       const text = document.createElement('p');
-      text.textContent = [parts.positionText, parts.details, parts.times].filter(Boolean).join('\n\n');
-      const referral = document.createElement('a');
-      referral.href = 'https://hyperdash.com/join/benanh';
-      referral.target = '_blank';
-      referral.rel = 'noopener noreferrer';
-      referral.textContent = 'Hyperdash referral ↗';
+      text.textContent = [parts.positionText, parts.details].filter(Boolean).join('\n\n');
+      const wallet = document.createElement('a');
+      wallet.href = parts.walletUrl;
+      wallet.target = '_blank';
+      wallet.rel = 'noopener noreferrer';
+      wallet.textContent = 'View wallet on Arkham ↗';
       const copy = document.createElement('button');
       copy.type = 'button';
       copy.className = 'whale-copy';
@@ -382,7 +382,17 @@ function drawKeyLevelCard() {
       copy.title = 'Copy story';
       copy.addEventListener('click', async () => {
         try {
-          await navigator.clipboard.writeText(story);
+          if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+            const html = `<p>SMART TRADERS</p><p>Smart trader <a href="${escapeHTML(parts.referralUrl)}">${escapeHTML(parts.address)}</a>${escapeHTML(parts.performance)}</p>`
+              + [parts.positionText, parts.details, parts.walletUrl].filter(Boolean)
+                .map(part => `<p>${escapeHTML(part).replace(/\n/g, '<br>')}</p>`).join('');
+            await navigator.clipboard.write([new ClipboardItem({
+              'text/plain': new Blob([story], { type: 'text/plain' }),
+              'text/html': new Blob([html], { type: 'text/html' })
+            })]);
+          } else {
+            await navigator.clipboard.writeText(story);
+          }
           copy.textContent = '✓';
           copy.title = 'Copied';
           copy.setAttribute('aria-label', 'Story copied');
@@ -395,7 +405,7 @@ function drawKeyLevelCard() {
       });
       const actions = document.createElement('div');
       actions.className = 'whale-actions';
-      actions.append(referral, copy);
+      actions.append(wallet, copy);
       row.append(heading, text, actions);
       whales.append(row);
     }
@@ -431,6 +441,19 @@ async function showKeyLevelCard(row, pinned) {
   }
   drawKeyLevelCard();
 }
+async function refreshWhaleSession() {
+  if (typeof loadWhales !== 'function' || document.visibilityState === 'hidden') return;
+  if (levelCard.whales?.session && levelCard.whales.session.start !== whaleSession().start) {
+    levelCard.whales = null;
+    if (levelCard.coin && levelCard.element && !levelCard.element.hidden) drawKeyLevelCard();
+  }
+  try {
+    const snapshot = await loadWhales();
+    if (snapshot.session.start !== whaleSession().start || !levelCard.coin || levelCard.whales === snapshot) return;
+    levelCard.whales = snapshot;
+    if (levelCard.element && !levelCard.element.hidden) drawKeyLevelCard();
+  } catch (error) { console.warn('Session trader scan unavailable; retrying', error); }
+}
 const tickerRows = $('#ticker-rows');
 tickerRows.addEventListener('mouseover', event => { const row = event.target.closest?.('tr'); if (row && !levelCard.pinned) showKeyLevelCard(row, false); });
 tickerRows.addEventListener('mouseleave', event => { if (!levelCard.pinned && !levelCard.element?.contains(event.relatedTarget)) hideKeyLevelCard(); });
@@ -448,10 +471,12 @@ function updateClock() {
 }
 updateClock();
 refreshMarkets();
+refreshWhaleSession();
 startLivePrices();
 setInterval(updateClock, 1000);
 setInterval(() => { if (document.visibilityState !== 'hidden') renderMarkets(); }, 15000);
 setInterval(() => { if (document.visibilityState !== 'hidden') refreshMarkets(); }, REFRESH_MS);
+setInterval(refreshWhaleSession, MINUTE_MS);
 setInterval(() => { if (document.visibilityState !== 'hidden') liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 45000) reconnect(); }); }, 15000);
 let marketResumeTimer;
 document.addEventListener('visibilitychange', () => {
@@ -462,5 +487,6 @@ document.addEventListener('visibilitychange', () => {
     liveReconnects.forEach(reconnect => { if (reconnect.silentMs() > 15000) reconnect(); });
     marketSuspended = false;
     refreshMarkets();
+    refreshWhaleSession();
   }, 500);
 });
