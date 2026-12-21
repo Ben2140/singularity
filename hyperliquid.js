@@ -340,18 +340,17 @@ function drawKeyLevelCard() {
     row.append(name, value, away);
     return row;
   }) : [Object.assign(document.createElement('p'), { className: 'kl-empty', textContent: levelCard.loading ? 'Loading key levels…' : 'Key levels unavailable.' })];
-  const matches = levelCard.whales ? ['day', 'week'].map(period => ({ period, whale: findWhale(levelCard.whales, item.coin, period) }))
-    .filter(match => match.whale) : [];
+  const matches = levelCard.whales ? findWhaleStories(levelCard.whales, item.coin) : [];
   const sections = [];
   if (matches.length) {
     const whales = document.createElement('div');
     whales.className = 'whale-section';
     const whaleTitle = document.createElement('p');
     whaleTitle.className = 'kl-title';
-    whaleTitle.textContent = 'SMART TRADERS · HYPERLIQUID SAMPLE';
+    whaleTitle.textContent = 'SMART TRADERS';
     const note = document.createElement('p');
     note.className = 'kl-empty';
-    note.textContent = `${levelCard.whales.session?.name || 'Current'} session snapshot · top 15 per period sampled · profitable positions only · not a copy recommendation${levelCard.whales.partial ? ' · some accounts unavailable' : ''}. Positions may have changed.`;
+    note.textContent = `${levelCard.whales.session?.name || 'Current'} session snapshot of leading accounts · positions may have changed${levelCard.whales.partial ? ' · some accounts unavailable' : ''}.`;
     whales.append(whaleTitle, note);
     for (const { period, whale } of matches) {
       const row = document.createElement('div');
@@ -369,11 +368,6 @@ function drawKeyLevelCard() {
       heading.append('Smart trader ', link, parts.performance);
       const text = document.createElement('p');
       text.textContent = [parts.positionText, parts.details].filter(Boolean).join('\n\n');
-      const wallet = document.createElement('a');
-      wallet.href = parts.walletUrl;
-      wallet.target = '_blank';
-      wallet.rel = 'noopener noreferrer';
-      wallet.textContent = 'View wallet on Arkham ↗';
       const copy = document.createElement('button');
       copy.type = 'button';
       copy.className = 'whale-copy';
@@ -384,7 +378,7 @@ function drawKeyLevelCard() {
         try {
           if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
             const html = `<p>SMART TRADERS</p><p>Smart trader <a href="${escapeHTML(parts.referralUrl)}">${escapeHTML(parts.address)}</a>${escapeHTML(parts.performance)}</p>`
-              + [parts.positionText, parts.details, parts.walletUrl].filter(Boolean)
+              + [parts.positionText, parts.details].filter(Boolean)
                 .map(part => `<p>${escapeHTML(part).replace(/\n/g, '<br>')}</p>`).join('');
             await navigator.clipboard.write([new ClipboardItem({
               'text/plain': new Blob([story], { type: 'text/plain' }),
@@ -405,7 +399,7 @@ function drawKeyLevelCard() {
       });
       const actions = document.createElement('div');
       actions.className = 'whale-actions';
-      actions.append(wallet, copy);
+      actions.append(copy);
       row.append(heading, text, actions);
       whales.append(row);
     }

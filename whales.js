@@ -121,11 +121,21 @@ function validWhaleSnapshot(sample, session) {
       && [position.value, position.pnl, position.entry, position.liquidation, position.leverage]
         .every(value => value === null || Number.isFinite(value))));
 }
-function findWhale(sample, coin, period) {
-  const candidates = sample.accounts.filter(account => account[period] > 0)
+function findWhale(sample, coin, period, excludedAddress = '') {
+  const candidates = sample.accounts.filter(account => account[period] > 0 && account.address.toLowerCase() !== excludedAddress.toLowerCase())
     .map(account => ({ ...account, position: account.positions.find(position => position.coin === coin) }))
     .filter(account => account.position && account.position.pnl > 0);
   return candidates.sort((a, b) => b.position.pnl - a.position.pnl || b[period] - a[period] || a.address.localeCompare(b.address))[0] || null;
+}
+function findWhaleStories(sample, coin) {
+  let day = findWhale(sample, coin, 'day');
+  let week = findWhale(sample, coin, 'week', day?.address);
+  if (day && !week) {
+    const bestWeek = findWhale(sample, coin, 'week');
+    const otherDay = bestWeek && findWhale(sample, coin, 'day', bestWeek.address);
+    if (otherDay) { day = otherDay; week = bestWeek; }
+  }
+  return [{ period: 'day', whale: day }, { period: 'week', whale: week }].filter(match => match.whale);
 }
 function whaleMoney(value) {
   if (!Number.isFinite(value)) return null;
@@ -153,26 +163,26 @@ function whaleStoryParts(whale, period, time) {
   const window = period === 'day' ? 'daily' : 'weekly';
   const performance = accountPnl ? [
     ` recorded ${accountPnl} in ${window} account PnL on Hyperliquid.`,
-    ` posted ${accountPnl} in ${window} Hyperliquid account PnL.`,
-    ` has ${accountPnl} in ${window} account PnL on Hyperliquid.`
+    ` stands out with ${accountPnl} in ${window} account PnL on Hyperliquid.`,
+    ` posted ${accountPnl} in ${window} Hyperliquid account PnL.`
   ][variant] : ' holds an open position on Hyperliquid.';
   const leverage = position.leverage > 0 ? `${position.leverage}x ` : '';
   const positionValue = value ? ` (${value})` : '';
   const positionPnl = pnl ? position.pnl > 0 ? `, with ${pnl} in unrealized profit`
     : position.pnl < 0 ? `, with ${pnl} in unrealized loss` : ', with $0 unrealized PnL' : '';
+  const side = position.size > 0 ? 'long' : 'short';
   const positionText = [
-    `At the snapshot, the wallet held a ${leverage}${position.size > 0 ? 'long' : 'short'} of ${size} $${position.coin}${positionValue}${positionPnl}.`,
-    `Its position at the snapshot was a ${leverage}${position.size > 0 ? 'long' : 'short'} on ${size} $${position.coin}${positionValue}${positionPnl}.`,
-    `At the snapshot, the trader held ${size} $${position.coin}${positionValue} in a ${leverage}${position.size > 0 ? 'long' : 'short'}${positionPnl}.`
+    `At the snapshot, the wallet's ${leverage}${side} position was ${size} $${position.coin}${positionValue}${positionPnl}.`,
+    `In the snapshot, the trader held ${size} $${position.coin}${positionValue} as a ${side}${leverage ? ` at ${leverage.trim()} leverage` : ''}${positionPnl}.`,
+    `At the snapshot — position watch: ${size} $${position.coin}${positionValue} · ${leverage}${side}${positionPnl}.`
   ][variant];
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
-  const walletUrl = `https://arkm.com/explorer/address/${whale.address}`;
   const referralUrl = 'https://hyperdash.com/join/benanh';
-  return { address, performance, positionText, details, walletUrl, referralUrl };
+  return { address, performance, positionText, details, referralUrl };
 }
 function whaleStory(whale, period, time) {
-  const { address, performance, positionText, details, walletUrl } = whaleStoryParts(whale, period, time);
-  return ['SMART TRADERS', `Smart trader ${address}${performance}`, positionText, details, walletUrl].filter(Boolean).join('\n\n');
+  const { address, performance, positionText, details } = whaleStoryParts(whale, period, time);
+  return ['SMART TRADERS', `Smart trader ${address}${performance}`, positionText, details].filter(Boolean).join('\n\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { whaleSession, whaleCandidates, findWhale, whaleStoryParts, whaleStory, loadWhales };
+if (typeof module !== 'undefined') module.exports = { whaleSession, whaleCandidates, findWhale, findWhaleStories, whaleStoryParts, whaleStory, loadWhales };
