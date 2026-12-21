@@ -5,7 +5,7 @@ const BINANCE_API = 'https://fapi.binance.com';
 const MINUTE_MS = 60 * 1000;
 const WINDOW_MINUTES = 15;
 const SCAN_LIMIT = 50;
-const DISPLAY_LIMIT = 10;
+const DISPLAY_LIMIT = 11;
 const REFRESH_MS = 60000;
 const $ = selector => document.querySelector(selector);
 const sources = {
@@ -356,8 +356,8 @@ function drawKeyLevelCard() {
     for (const { period, whale } of matches) {
       const row = document.createElement('div');
       row.className = 'whale-row';
-      const story = whaleStory(whale, period, whale.snapshotTime || levelCard.whales.time, levelCard.whales.leaderboardTime);
-      const parts = whaleStoryParts(whale, period, whale.snapshotTime || levelCard.whales.time, levelCard.whales.leaderboardTime);
+      const story = whaleStory(whale, period, whale.snapshotTime || levelCard.whales.time);
+      const parts = whaleStoryParts(whale, period, whale.snapshotTime || levelCard.whales.time);
       const heading = document.createElement('p');
       const link = document.createElement('a');
       link.href = parts.referralUrl;
@@ -368,7 +368,7 @@ function drawKeyLevelCard() {
       link.textContent = parts.address;
       heading.append('Smart trader ', link, parts.performance);
       const text = document.createElement('p');
-      text.textContent = [parts.positionText, parts.details, parts.times].filter(Boolean).join('\n\n');
+      text.textContent = [parts.positionText, parts.details].filter(Boolean).join('\n\n');
       const wallet = document.createElement('a');
       wallet.href = parts.walletUrl;
       wallet.target = '_blank';
@@ -382,7 +382,17 @@ function drawKeyLevelCard() {
       copy.title = 'Copy story';
       copy.addEventListener('click', async () => {
         try {
-          await navigator.clipboard.writeText(story);
+          if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+            const html = `<p>SMART TRADERS</p><p>Smart trader <a href="${escapeHTML(parts.referralUrl)}">${escapeHTML(parts.address)}</a>${escapeHTML(parts.performance)}</p>`
+              + [parts.positionText, parts.details, parts.walletUrl].filter(Boolean)
+                .map(part => `<p>${escapeHTML(part).replace(/\n/g, '<br>')}</p>`).join('');
+            await navigator.clipboard.write([new ClipboardItem({
+              'text/plain': new Blob([story], { type: 'text/plain' }),
+              'text/html': new Blob([html], { type: 'text/html' })
+            })]);
+          } else {
+            await navigator.clipboard.writeText(story);
+          }
           copy.textContent = '✓';
           copy.title = 'Copied';
           copy.setAttribute('aria-label', 'Story copied');

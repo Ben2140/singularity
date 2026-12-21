@@ -10,12 +10,12 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=17"/);
+  assert.match(html, /src="hyperliquid\.js\?v=19"/);
   assert.match(html, /src="key-levels\.js\?v=3"/);
-  assert.match(html, /src="whales\.js\?v=6"/);
+  assert.match(html, /src="whales\.js\?v=7"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=18"/);
-  assert.match(html, /src="liquidations\.js\?v=11"/);
+  assert.match(html, /src="feeds\.js\?v=19"/);
+  assert.match(html, /src="liquidations\.js\?v=12"/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
   assert.doesNotMatch(html, /BREAKING · LATEST FIRST/);
@@ -119,8 +119,10 @@ test('combines completed one-minute candles and makes partial results explicit',
 
   vm.runInContext(`sources.Hyperliquid.records = Array.from({length: 12}, (_, i) =>
     ({coin: 'COIN' + i, count: 12 - i, price: 1, end: windowEnd()})); renderMarkets()`, context);
-  assert.equal((element('#ticker-rows').innerHTML.match(/<tr[ >]/g) || []).length, 10);
-  assert.doesNotMatch(element('#ticker-rows').innerHTML, /COIN10/);
+  assert.equal((element('#ticker-rows').innerHTML.match(/<tr[ >]/g) || []).length, 11);
+  assert.match(element('#ticker-rows').innerHTML, /COIN10/);
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, /COIN11/);
+  assert.equal(topCalls.at(-1).length, 11, 'news receives all displayed tickers');
 
   let finishBinance;
   context.pendingBinance = new Promise(resolve => { finishBinance = resolve; });
@@ -216,8 +218,15 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   await copy.handlers.click();
   assert.match(copied, /^SMART TRADERS\n\nSmart trader 0x111111\.\.\.11111/);
   assert.match(copied, /https:\/\/arkm.com\/explorer\/address\/0x1111111111111111111111111111111111111111/);
-  assert.match(copied, /Hyperdash referral: https:\/\/hyperdash.com\/join\/benanh/);
+  assert.doesNotMatch(copied, /Hyperdash referral:|Leaderboard checked:|session snapshot:/);
   assert.equal(copy.attributes['aria-label'], 'Story copied');
+  let rich;
+  context.Blob = Blob;
+  context.ClipboardItem = class { constructor(data) { this.data = data; } };
+  context.navigator.clipboard.write = async items => { rich = items[0].data; };
+  await copy.handlers.click();
+  assert.match(await rich['text/html'].text(), /Smart trader <a href="https:\/\/hyperdash.com\/join\/benanh">0x111111\.\.\.11111<\/a>/);
+  assert.equal(await rich['text/plain'].text(), copied);
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
@@ -398,8 +407,12 @@ test('news restores saved stories immediately and retains newer cached stories t
   await new Promise(setImmediate);
   await new Promise(setImmediate);
   assert.equal(first.elements.get('#news-count').textContent, '01');
+  const cachedNews = JSON.parse(storage.get('wickbreaker-market-news-v1'));
+  cachedNews[0].symbols = Array.from({ length: 12 }, (_, i) => `COIN${i}`);
+  storage.set('wickbreaker-market-news-v1', JSON.stringify(cachedNews));
   const second = launch('offline');
   assert.equal(second.elements.get('#news-count').textContent, '01', 'market headlines restored before network resolves');
+  assert.equal(vm.runInContext('marketEntries[0].symbols.length', second.context), 11, 'restored stories retain all eleven ticker matches');
   assert.equal(second.elements.get('#news-updated').textContent, '');
   assert.doesNotMatch(second.elements.get('#news-list').children[0].timeEl.textContent, /cached/i);
   assert.equal(second.elements.get('#breaking-list').children.length, 1, 'breaking headlines restored immediately');
@@ -754,11 +767,53 @@ test('liquidation rate labels a single hot ticker, the whole market, or low vola
   const broad = [...log('BTC', 5, 100000), ...log('ETH', 4, 100000), ...log('SOL', 4, 100000)];
   assert.deepEqual([run(broad).level, run(broad).coin], ['HIGH', null], 'no single ticker dominates a market-wide spike');
   assert.equal(run(broad, 'Bitget').level, 'LOW', 'the exchange filter narrows the sample');
+  const longs = log('BTC', 3, 20000).map(entry => ({ ...entry, side: 'LONG' }));
+  const shorts = log('BTC', 2, 100000).map(entry => ({ ...entry, side: 'SHORT' }));
+  assert.equal(run([...longs, ...shorts]).side, 'LONG', 'color follows event count, not notional');
+  assert.equal(run([...longs.slice(0, 2), ...shorts]).side, null, 'equal event counts are neutral');
+  assert.equal(run([...longs.slice(0, 2), ...shorts, shorts[0]]).side, 'SHORT');
+  assert.equal(run([...longs, { ...shorts[0], notional: 400000 }, ...log('ETH', 5, 20000).map(entry => ({ ...entry, side: 'SHORT' }))]).side, 'LONG',
+    'other tickers do not affect the named ticker direction');
+  assert.equal(run([...longs, ...shorts], 'Bitget').side, null, 'filtered-out events do not affect the label');
+  assert.equal(run(broad).side, null, 'market-wide high volatility has no ticker direction');
+});
+
+test('volatility label updates its full text color and clears it on a tie', () => {
+  const elements = new Map();
+  const node = () => ({
+    textContent: '', classes: new Set(), children: [],
+    classList: { toggle(name, enabled) { if (enabled) this.owner.classes.add(name); else this.owner.classes.delete(name); } },
+    append() {}, replaceChildren(...children) { this.children = children; }, addEventListener() {}, setAttribute() {}
+  });
+  const get = selector => {
+    if (!elements.has(selector)) {
+      const el = node();
+      el.classList.owner = el;
+      elements.set(selector, el);
+    }
+    return elements.get(selector);
+  };
+  const context = liquidationContext({ document: { addEventListener() {}, querySelector: get, querySelectorAll: () => [], createElement: node } });
+  vm.runInContext(`liqLog.push(...Array.from({ length: 4 }, () => ({coin: 'BTC', side: 'LONG', notional: 20000, time: Date.now(), exchange: 'Bybit'}))); liqRender()`, context);
+  const label = get('#liq-volatility');
+  assert.equal(label.textContent, 'HIGH VOLATILITY ON $BTC');
+  assert.ok(label.classes.has('long'));
+  assert.equal(label.classes.has('short'), false);
+  vm.runInContext(`liqLog.push(...Array.from({ length: 4 }, () => ({coin: 'BTC', side: 'SHORT', notional: 20000, time: Date.now(), exchange: 'Bybit'}))); liqRender()`, context);
+  assert.equal(label.classes.has('long'), false);
+  assert.equal(label.classes.has('short'), false);
+  vm.runInContext(`liqLog.push({coin: 'BTC', side: 'SHORT', notional: 20000, time: Date.now(), exchange: 'Bybit'}); liqRender()`, context);
+  assert.ok(label.classes.has('short'));
+  vm.runInContext(`liqLog.length = 0; liqRender()`, context);
+  assert.equal(label.textContent, 'LOW VOLATILITY');
+  assert.equal(label.classes.has('short'), false);
+  const css = fs.readFileSync(require.resolve('./dashboard.css'), 'utf8');
+  assert.match(css, /\.liquidation-panel \.feed-heading\{justify-content:flex-end;text-align:right\}/);
 });
 
 test('mobile resume defers reconnection and cancels it when hidden again', () => {
   const handlers = {}, document = { visibilityState: 'visible', addEventListener(name, fn) { handlers[name] = fn; },
-    querySelector: () => ({ textContent: '', replaceChildren() {} }), querySelectorAll: () => [], createElement: () => ({}) };
+    querySelector: () => ({ textContent: '', classList: { toggle() {} }, replaceChildren() {} }), querySelectorAll: () => [], createElement: () => ({}) };
   const timers = new Map();
   let nextTimer = 0;
   const context = liquidationContext({ document, setTimeout: (fn, delay) => { if (delay === 250) timers.set(++nextTimer, fn); return nextTimer; }, clearTimeout: (id) => timers.delete(id) });

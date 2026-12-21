@@ -136,13 +136,17 @@ function whaleMoney(value) {
       : magnitude.toLocaleString('en-US', { maximumFractionDigits: magnitude < 1 ? 12 : 2 });
   return `$${number}`;
 }
-function whaleStoryParts(whale, period, time, leaderboardTime = time) {
+function whalePrice(value) {
+  if (!(value > 0)) return null;
+  return `$${value.toLocaleString('en-US', value < 1 ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 2 })}`;
+}
+function whaleStoryParts(whale, period, time) {
   const position = whale.position;
   const size = Math.abs(position.size).toLocaleString('en-US', { maximumFractionDigits: 12 });
   const accountPnl = whaleMoney(whale[period]);
   const value = whaleMoney(position.value);
-  const entry = position.entry > 0 ? `$${position.entry.toLocaleString('en-US', { maximumFractionDigits: 12 })}` : null;
-  const liquidation = position.liquidation > 0 ? `$${position.liquidation.toLocaleString('en-US', { maximumFractionDigits: 12 })}` : null;
+  const entry = whalePrice(position.entry);
+  const liquidation = whalePrice(position.liquidation);
   const pnl = whaleMoney(position.pnl);
   const address = `${whale.address.slice(0, 8)}...${whale.address.slice(-5)}`;
   const variant = (Math.floor(time / 3600000) + parseInt(whale.address.slice(-4), 16) + (period === 'week' ? 1 : 0)) % 3;
@@ -162,16 +166,13 @@ function whaleStoryParts(whale, period, time, leaderboardTime = time) {
     `At the snapshot, the trader held ${size} $${position.coin}${positionValue} in a ${leverage}${position.size > 0 ? 'long' : 'short'}${positionPnl}.`
   ][variant];
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
-  const session = whaleSession(time);
-  const times = `${session.name} session snapshot: ${new Date(time).toISOString()}\nLeaderboard checked: ${new Date(leaderboardTime).toISOString()}\nPositions and PnL may have changed; not a copy recommendation.`;
   const walletUrl = `https://arkm.com/explorer/address/${whale.address}`;
   const referralUrl = 'https://hyperdash.com/join/benanh';
-  return { address, performance, positionText, details, times, walletUrl, referralUrl };
+  return { address, performance, positionText, details, walletUrl, referralUrl };
 }
-function whaleStory(whale, period, time, leaderboardTime = time) {
-  const { address, performance, positionText, details, times, walletUrl, referralUrl } = whaleStoryParts(whale, period, time, leaderboardTime);
-  return ['SMART TRADERS', `Smart trader ${address}${performance}`, positionText, details, times,
-    `Wallet: ${walletUrl}\nHyperdash referral: ${referralUrl}`].filter(Boolean).join('\n\n');
+function whaleStory(whale, period, time) {
+  const { address, performance, positionText, details, walletUrl } = whaleStoryParts(whale, period, time);
+  return ['SMART TRADERS', `Smart trader ${address}${performance}`, positionText, details, walletUrl].filter(Boolean).join('\n\n');
 }
 
 if (typeof module !== 'undefined') module.exports = { whaleSession, whaleCandidates, findWhale, whaleStoryParts, whaleStory, loadWhales };

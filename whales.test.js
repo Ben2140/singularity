@@ -21,19 +21,21 @@ test('whale sample uses the most profitable daily and weekly leaderboard account
   const sample = { accounts: [
     { address: address(1), day: 100, week: 40, positions: [{ coin: 'BTC', size: 2, value: 500, pnl: -10 }] },
     { address: address(2), day: 50, week: 300, positions: [{ coin: 'BTC', size: -3, value: 750, pnl: 25 }] },
-    { address: address(3), day: 999, week: 999, positions: [{ coin: 'ETH', size: 1 }] }
+    { address: address(3), day: 999, week: 999, positions: [{ coin: 'ETH', size: 1, pnl: 80 }] },
+    { address: address(4), day: 10000, week: 10000, positions: [{ coin: 'BTC', size: 1, pnl: 1 }, { coin: 'ETH', size: 1, pnl: 2 }] }
   ] };
   assert.equal(findWhale(sample, 'BTC', 'day').address, address(2), 'profitable position outranks higher account PnL with a losing position');
   assert.equal(findWhale(sample, 'BTC', 'week').address, address(2));
+  assert.equal(findWhale(sample, 'ETH', 'day').address, address(3), 'each ticker ranks its own profitable position');
   assert.equal(findWhale(sample, 'SOL', 'day'), null);
   assert.equal(findWhale({ accounts: [sample.accounts[0]] }, 'BTC', 'day'), null, 'losing positions are not highlighted');
   const story = whaleStory(findWhale(sample, 'BTC', 'week'), 'week', Date.UTC(2026, 0, 1));
   assert.match(story, /\$300 in weekly (?:Hyperliquid )?account PnL/);
   assert.match(story, /short (?:of|on) 3 \$BTC \(\$750\), with \$25 in unrealized profit/);
-  assert.match(story, /2026-01-01T00:00:00.000Z/);
+  assert.doesNotMatch(story, /snapshot:|Leaderboard checked:|2026-01-01T/);
   assert.ok(story.includes('0x000000...00002'));
   assert.ok(story.includes(`https://arkm.com/explorer/address/${address(2)}`));
-  assert.ok(story.includes('https://hyperdash.com/join/benanh'));
+  assert.doesNotMatch(story, /Hyperdash referral:/);
 });
 
 test('whale stories describe losses, entry prices and missing values without inventing history', () => {
@@ -45,8 +47,7 @@ test('whale stories describe losses, entry prices and missing values without inv
   assert.match(story, /\$950K in unrealized loss/);
   assert.match(story, /Average entry: \$5\.95/);
   assert.match(story, /Estimated liquidation: \$4\.12/);
-  assert.match(story, /Asia session snapshot: 2026-01-02T00:00:00.000Z\nLeaderboard checked: 2026-01-01T00:00:00.000Z/);
-  assert.match(story, /Positions and PnL may have changed; not a copy recommendation/);
+  assert.doesNotMatch(story, /session snapshot:|Leaderboard checked:/);
   assert.doesNotMatch(story, /bought|sold|capitulated/);
   const missing = whaleStory({ ...trader, position: { coin: 'UNI', size: -0.00000001, value: null, pnl: null, entry: null } }, 'day', Date.UTC(2026, 0, 2));
   assert.match(missing, /0\.00000001 \$UNI/);
@@ -54,6 +55,10 @@ test('whale stories describe losses, entry prices and missing values without inv
   assert.doesNotMatch(missing, /unrealized|Average entry|Estimated liquidation|unavailable/);
   const zero = whaleStory({ ...trader, position: { ...trader.position, pnl: 0 } }, 'day', Date.UTC(2026, 0, 2));
   assert.match(zero, /\$0 unrealized PnL/);
+  const prices = whaleStory({ ...trader, position: { ...trader.position, entry: 55074.7, liquidation: 85995.9333312131 } }, 'day', Date.UTC(2026, 0, 2));
+  assert.match(prices, /Average entry: \$55,074\.7\nEstimated liquidation: \$85,995\.93/);
+  const tiny = whaleStory({ ...trader, position: { ...trader.position, entry: 0.00000001234567 } }, 'day', Date.UTC(2026, 0, 2));
+  assert.match(tiny, /Average entry: \$0\.00000001235/);
 });
 
 test('story wording rotates hourly while facts and links remain stable', () => {
@@ -72,7 +77,7 @@ test('story wording rotates hourly while facts and links remain stable', () => {
       assert.match(story, /\$238\.32 in unrealized profit/);
       assert.match(story, /Average entry: \$46,751\nEstimated liquidation: \$140,940/);
       assert.ok(story.includes(`https://arkm.com/explorer/address/${address(5)}`));
-      assert.ok(story.includes('Hyperdash referral: https://hyperdash.com/join/benanh'));
+      assert.doesNotMatch(story, /Hyperdash referral:|Leaderboard checked:|session snapshot:/);
       assert.doesNotMatch(story, /opened|closed|sold|deposited/);
     });
     assert.equal(whaleStory(trader, period, start, start), stories[0], 'redraws keep the same text');

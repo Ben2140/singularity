@@ -239,7 +239,7 @@ function restoreMarketNews() {
   if (!Array.isArray(cached)) return;
   const entries = cached.map((entry) => ({
     item: cachedNewsItem(entry?.item),
-    symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 10) : []
+    symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 11) : []
   })).filter((entry) => entry.item && entry.symbols.length && isRecentStory(entry.item))
     .sort((a, b) => parseFeedDate(b.item.pubDate) - parseFeedDate(a.item.pubDate));
   if (!entries.length) return;
