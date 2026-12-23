@@ -24,6 +24,16 @@ const LIQ_VOL_WINDOW_MS = 5 * 60000;
 const LIQ_VOL_HIGH_COIN = { count: 4, notional: 500000 };
 const LIQ_VOL_HIGH_MARKET = { count: 12, notional: 2000000 };
 const liqLog = [];
+let liqTopAssets = new Set(typeof currentMarketTopAssets === 'undefined' ? [] : currentMarketTopAssets.map((coin) => coin.toUpperCase()));
+function liqIsTop(coin) {
+  return liqTopAssets.has(String(coin || '').toUpperCase());
+}
+function onTopLiquidationAssets(coins) {
+  liqTopAssets = new Set(coins.map((coin) => coin.toUpperCase()));
+  liqState.rows = liqState.rows.filter((row) => liqIsTop(row.coin));
+  liqSyncFromCache();
+  liqRender();
+}
 const LIQ_EXCHANGES = {
   Hyperliquid: { label: 'HyperLiquid', url: () => 'https://app.hyperliquid.xyz/join/CR2140', referral: '' },
   Bybit: { label: 'ByBit', url: (coin, symbol) => `https://www.bybit.com/trade/usdt/${encodeURIComponent(symbol)}`, referral: '' },
@@ -84,18 +94,18 @@ function liqVolatilityText({ level, coin } = liqVolatility(liqLog, Date.now(), l
   return `${level} VOLATILITY${coin ? ` ON $${coin}` : ''}`;
 }
 function liqRender(newKey) {
-  const volatility = liqVolatility(liqLog, Date.now(), liqState.filter);
+  const volatility = liqVolatility(liqLog.filter((entry) => liqIsTop(entry.coin)), Date.now(), liqState.filter);
   const label = liqDom('#liq-volatility');
-  label.textContent = liqVolatilityText(volatility);
+  label.textContent = liqTopAssets.size ? liqVolatilityText(volatility) : 'WAITING FOR TOP TICKERS';
   label.classList.toggle('long', volatility.side === 'LONG');
   label.classList.toggle('short', volatility.side === 'SHORT');
-  const visible = liqState.rows.filter((row) => liqState.filter === 'all' || row.exchange === liqState.filter).slice(0, LIQ_LIMIT);
+  const visible = liqState.rows.filter((row) => liqIsTop(row.coin) && (liqState.filter === 'all' || row.exchange === liqState.filter)).slice(0, LIQ_LIMIT);
   const list = liqDom('#liquidation-list');
-  const keys = JSON.stringify([liqState.filter, ...visible.map((row) => [liqKey(row), row.keyLevel || ''])]);
+  const keys = JSON.stringify([liqState.filter, liqTopAssets.size > 0, ...visible.map((row) => [liqKey(row), row.keyLevel || ''])]);
   if (keys !== renderedLiqKeys && !visible.length) {
     const empty = document.createElement('p');
     empty.className = 'live-empty';
-    empty.textContent = `No liquidations of $${LIQ_MIN_NOTIONAL.toLocaleString('en-US')} or more seen yet${liqState.filter === 'all' ? '' : ` on ${liqState.filter}`}. Listening…`;
+    empty.textContent = liqTopAssets.size ? `No top-ticker liquidations of $${LIQ_MIN_NOTIONAL.toLocaleString('en-US')} or more seen yet${liqState.filter === 'all' ? '' : ` on ${liqState.filter}`}. Listening…` : 'Waiting for Top Tickers…';
     list.replaceChildren(empty);
   } else if (keys !== renderedLiqKeys) {
     list.replaceChildren(...visible.map((row) => liqRow(row, liqKey(row) === newKey)));
@@ -151,7 +161,12 @@ function liqRow(row, isNew) {
   const level = row.keyLevel ? document.createElement('span') : null;
   if (level) {
     level.className = 'liq-level';
-    level.textContent = `📌 ${row.keyLevel}`;
+    const directions = [...row.keyLevel.matchAll(/\bNew (?:Daily|Weekly)(?:\/(?:Daily|Weekly))* (High|Low)\b/g)].map((match) => match[1]);
+    const direction = directions.length && directions.every((kind) => kind === directions[0]) ? directions[0] : null;
+    const pin = document.createElement('span');
+    pin.className = direction ? `liq-level-pin ${direction.toLowerCase()}` : 'liq-level-pin';
+    pin.textContent = direction === 'High' ? '▲' : direction === 'Low' ? '▼' : '📌';
+    level.append(pin, ` ${row.keyLevel}`);
   }
   time.textContent = row.cached
     ? new Date(row.time).toLocaleString()
@@ -170,7 +185,7 @@ function liqLimitRows(rows) {
   });
 }
 function addLiquidation(event) {
-  if (!event || !(event.notional >= LIQ_MIN_NOTIONAL) || Date.now() - event.time > 5 * 60000) return;
+  if (!event || !liqIsTop(event.coin) || !(event.notional >= LIQ_MIN_NOTIONAL) || Date.now() - event.time > 5 * 60000) return;
   liqSyncFromCache();
   const key = liqKey(event);
   if (liqState.seen.has(key)) return;
@@ -187,7 +202,7 @@ function addLiquidation(event) {
   if (!event.imminent) liqAttachKeyLevel(event);
 }
 function liqPersist() {
-  const rows = new Map(liqCachedRows(feedCache.read('wickbreaker-liquidations-v1')).map((row) => [liqKey(row), row]));
+  const rows = new Map(liqCachedRows(feedCache.read('wickbreaker-liquidations-v1')).filter((row) => liqIsTop(row.coin)).map((row) => [liqKey(row), row]));
   for (const row of liqState.rows.filter((item) => !item.imminent)) {
     const previous = rows.get(liqKey(row));
     rows.set(liqKey(row), { ...previous, ...row, keyLevel: row.keyLevel || previous?.keyLevel });
@@ -429,6 +444,7 @@ async function startHyperliquid() {
     onMessage: (payload) => {
       if (payload.channel !== 'trades' || !Array.isArray(payload.data)) return;
       for (const trade of payload.data) {
+        if (!liqIsTop(liqCoin(trade?.coin))) continue;
         const price = liqNumber(trade?.px), size = liqNumber(trade?.sz), time = liqNumber(trade?.time);
         const id = `${trade?.coin}:${trade?.tid}`;
         if (!(price > 0 && size > 0) || time < Date.now() - 15000 || seenTrades.has(id)) continue;
@@ -516,14 +532,18 @@ function liqCachedRows(raw) {
     && typeof row.symbol === 'string' && typeof row.coin === 'string' && ['LONG', 'SHORT'].includes(row.side)
     && Number.isFinite(row.price) && row.price > 0 && Number.isFinite(row.notional) && row.notional >= LIQ_MIN_NOTIONAL
     && Number.isFinite(row.time) && row.time > 0 && row.time <= Date.now() + 60000 && !row.imminent))
-    .map((row) => ({ ...row, keyLevel: typeof row.keyLevel === 'string' ? row.keyLevel.slice(0, 200).replace(/^New Key Level(s?): /, 'Key Level$1: New ') : undefined, cached: true }));
+    .map((row) => ({ ...row, keyLevel: typeof row.keyLevel === 'string' ? row.keyLevel.slice(0, 200)
+      .replace(/^New Key Level(s?): /, 'Key Level$1: New ')
+      .replace(/\bNew (Daily|Weekly)\/New (Daily|Weekly) (High|Low)\b/g, 'New $1/$2 $3') : undefined, cached: true }));
 }
 liqState.rows = liqCachedRows(feedCache.read('wickbreaker-liquidations-v1'));
+if (liqTopAssets.size) liqState.rows = liqState.rows.filter((row) => liqIsTop(row.coin));
 liqState.rows.forEach((row) => liqState.seen.add(liqKey(row)));
 // Another tab or window saved newer liquidations: merge them in without a refresh.
 function liqSyncFromCache() {
   let changed = false;
   for (const row of liqCachedRows(feedCache.read('wickbreaker-liquidations-v1'))) {
+    if (!liqIsTop(row.coin)) continue;
     const key = liqKey(row), known = liqState.rows.find((item) => liqKey(item) === key);
     if (known) {
       if (row.keyLevel && !known.keyLevel) { known.keyLevel = row.keyLevel; changed = true; }
