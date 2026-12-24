@@ -15,7 +15,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   assert.match(html, /src="whales\.js\?v=8"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=19"/);
-  assert.match(html, /src="liquidations\.js\?v=14"/);
+  assert.match(html, /src="liquidations\.js\?v=15"/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
   assert.doesNotMatch(html, /BREAKING · LATEST FIRST/);
@@ -571,6 +571,9 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.match(list.children[0].className, /long/);
   assert.equal(line(list.children[0])[2], ' on ');
   assert.equal(line(list.children[0])[3].textContent, 'BitGet');
+  assert.equal(line(list.children[0])[4], ' (');
+  assert.equal(line(list.children[0])[5].dateTime, new Date(now).toISOString());
+  assert.equal(line(list.children[0])[6], ')');
   assert.match(line(list.children[0])[3].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
   assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at ');
   assert.equal(line(list.children[1])[1].textContent, '$2,500');
@@ -578,7 +581,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · 2 seen · Bitget LIVE · 2 seen/);
   buttons[1].handler();
   assert.equal(list.children.length, 1, 'exchange filter applies');
-  assert.equal(line(list.children[0]).length, 1);
+  assert.equal(line(list.children[0]).length, 4);
   assert.equal(line(list.children[0])[0].children[0], '🟢 #ETH Liquidated Short: $25K at ');
   assert.equal(line(list.children[0])[0].children[1].textContent, '$2,500');
   assert.equal(line(list.children[0])[0].children[1].className, 'liq-price');
@@ -590,6 +593,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.equal(imminent.children[0].children[0].children[1].textContent, '$2,499');
   assert.equal(imminent.children[0].children[0].children[1].className, 'liq-price');
   assert.equal(imminent.children[0].children[0].children[2], ')');
+  assert.equal(imminent.children[0].children[2].dateTime, new Date(now).toISOString());
 });
 
 test('liquidation cache restores dated events, omits imminent alerts, and deduplicates replayed events', () => {
@@ -613,7 +617,7 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   first.context.addLiquidation({ ...event, imminent: true, user: '0x1', distance: 0.1, liquidationPrice: 60.5 });
   const restored = launch(), list = restored.elements.get('#liquidation-list');
   assert.equal(list.children.length, 1, 'imminent estimates are not persisted');
-  assert.doesNotMatch(list.children[0].children[1].textContent, /cached/i);
+  assert.doesNotMatch(list.children[0].children[0].children[5].textContent, /cached/i);
   assert.equal(list.children[0].children[0].children[2], ' on ');
   restored.context.addLiquidation(event);
   assert.equal(list.children.length, 1, 'replayed event is not duplicated');
@@ -843,13 +847,13 @@ test('new high and low level markers have distinct directions and colors', () =>
 
 test('15-minute RSI uses Wilder smoothing and strict alert thresholds', () => {
   const context = liquidationContext();
-  for (const [value, expected] of [[100, 'extreme overbought'], [90.1, 'extreme overbought'], [90, 'overbought'], [75.01, 'overbought'], [75, ''], [25, ''], [24.99, 'oversold'], [15, 'oversold'], [14.99, 'extreme oversold'], [0, 'extreme oversold']]) {
+  for (const [value, expected] of [[100, 'Extreme Overbought'], [90.1, 'Extreme Overbought'], [90, 'Overbought'], [75.01, 'Overbought'], [75, ''], [25, ''], [24.99, 'Oversold'], [15, 'Oversold'], [14.99, 'Extreme Oversold'], [0, 'Extreme Oversold']]) {
     const text = context.liqRsiText(value);
     if (expected) assert.ok(text.endsWith(expected), `${value}: ${text}`);
     else assert.equal(text, '');
   }
-  assert.equal(context.liqRsiText(75.0001), '15m RSI at liquidation ≈75.0001, overbought');
-  assert.equal(context.liqRsiText(14.9999), '15m RSI at liquidation ≈14.9999, extreme oversold');
+  assert.equal(context.liqRsiText(75.0001), '15m RSI at ≈ 75.0001, Overbought');
+  assert.equal(context.liqRsiText(14.9999), '15m RSI at ≈ 14.9999, Extreme Oversold');
   const closes = [44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28, 46.28, 46.00, 46.03, 46.41, 46.22, 45.64, 46.21, 46.25, 45.71, 46.45, 45.78, 45.35, 44.03, 44.18, 44.22, 44.57, 43.42, 42.66, 43.13];
   const interval = 15 * 60000, start = 1700000100000;
   const candles = closes.map((close, i) => ({ time: start + i * interval, close }));
@@ -894,7 +898,7 @@ test('key-level RSI is fetched for its exchange, displayed, cached and shared', 
   assert.match(requests[0], /symbol=BTCUSDT&interval=15/);
   const level = elements.get('#liquidation-list').children[0].children[1];
   assert.equal(level.children[0].textContent, '▲');
-  assert.match(level.children[1], /15m RSI at liquidation ≈100, extreme overbought/);
+  assert.match(level.children[1], /15m RSI at ≈ 100, Extreme Overbought/);
   assert.equal(JSON.parse(storage.get('wickbreaker-liquidations-v1'))[0].rsi, 100);
   const changedRsi = await context.loadLiquidationRsi({ exchange: 'Bybit', symbol: 'BTCUSDT', price: 95, time: now });
   assert.ok(changedRsi < 100, 'each event uses its own price despite sharing cached candles');
@@ -903,7 +907,7 @@ test('key-level RSI is fetched for its exchange, displayed, cached and shared', 
   context.addLiquidation({ exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 95, notional: 20000, time: now + 1 });
   for (let i = 0; i < 4; i++) await new Promise(setImmediate);
   const second = elements.get('#liquidation-list').children[0].children[1];
-  assert.match(second.textContent, /15m RSI at liquidation ≈[\d.]+, overbought/, 'RSI is shown even without a key level');
+  assert.match(second.textContent, /15m RSI at ≈ [\d.]+, Overbought/, 'RSI is shown even without a key level');
 });
 
 test('RSI reads Hyperliquid and Bitget candles for the event market', async () => {
