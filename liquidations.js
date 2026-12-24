@@ -226,15 +226,19 @@ function liqRsiText(rsi) {
   const rounded = Number(rsi.toFixed(2));
   const crossesThreshold = (rsi > 90 && rounded <= 90) || (rsi > 75 && rounded <= 75)
     || (rsi < 15 && rounded >= 15) || (rsi < 25 && rounded >= 25);
-  return label ? `15m RSI ${crossesThreshold ? rsi : rounded}, ${label}` : '';
+  return label ? `15m RSI at liquidation ≈${crossesThreshold ? rsi : rounded}, ${label}` : '';
 }
-function liqCalculateRsi(candles, time) {
+function liqCalculateRsi(candles, time, eventPrice) {
   const end = Math.floor(time / LIQ_RSI_INTERVAL) * LIQ_RSI_INTERVAL;
   const rows = candles.map((row) => ({ time: Number(row.time), close: Number(row.close) }))
     .filter((row) => Number.isFinite(row.time) && row.time % LIQ_RSI_INTERVAL === 0 && row.time < end && Number.isFinite(row.close) && row.close > 0)
     .sort((a, b) => a.time - b.time);
   if (rows.length <= LIQ_RSI_PERIOD || rows.at(-1).time !== end - LIQ_RSI_INTERVAL
     || rows.some((row, i) => i > 0 && row.time - rows[i - 1].time !== LIQ_RSI_INTERVAL)) throw new Error('Insufficient or incomplete 15-minute candles');
+  if (eventPrice !== undefined) {
+    if (!Number.isFinite(eventPrice) || !(eventPrice > 0)) throw new Error('Invalid liquidation price for RSI');
+    rows.push({ time: end, close: eventPrice });
+  }
   let gain = 0, loss = 0;
   for (let i = 1; i < rows.length; i++) {
     const change = rows[i].close - rows[i - 1].close;
@@ -248,9 +252,10 @@ function liqCalculateRsi(candles, time) {
   return gain === 0 && loss === 0 ? 50 : loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
 }
 function loadLiquidationRsi(event) {
+  if (!Number.isFinite(event.price) || !(event.price > 0)) return Promise.reject(new Error('Invalid liquidation price for RSI'));
   const end = Math.floor(event.time / LIQ_RSI_INTERVAL) * LIQ_RSI_INTERVAL;
   const key = `${event.exchange}|${event.symbol}|${end}`;
-  if (liqRsiCache.has(key)) return liqRsiCache.get(key);
+  if (liqRsiCache.has(key)) return liqRsiCache.get(key).then((rows) => liqCalculateRsi(rows, event.time, event.price));
   const promise = (async () => {
     let rows;
     if (event.exchange === 'Hyperliquid') {
@@ -274,11 +279,11 @@ function loadLiquidationRsi(event) {
       if (data?.code !== '00000' || !Array.isArray(data.data)) throw new Error('Unexpected Bitget candle response');
       rows = data.data.map((row) => ({ time: row[0], close: row[4] }));
     } else throw new Error('Unsupported RSI exchange');
-    return liqCalculateRsi(rows, event.time);
+    return rows;
   })().catch((error) => { if (liqRsiCache.get(key) === promise) liqRsiCache.delete(key); throw error; });
   liqRsiCache.set(key, promise);
   if (liqRsiCache.size > 200) liqRsiCache.delete(liqRsiCache.keys().next().value);
-  return promise;
+  return promise.then((rows) => liqCalculateRsi(rows, event.time, event.price));
 }
 async function liqAttachRsi(event) {
   try {

@@ -848,8 +848,8 @@ test('15-minute RSI uses Wilder smoothing and strict alert thresholds', () => {
     if (expected) assert.ok(text.endsWith(expected), `${value}: ${text}`);
     else assert.equal(text, '');
   }
-  assert.equal(context.liqRsiText(75.0001), '15m RSI 75.0001, overbought');
-  assert.equal(context.liqRsiText(14.9999), '15m RSI 14.9999, extreme oversold');
+  assert.equal(context.liqRsiText(75.0001), '15m RSI at liquidation ≈75.0001, overbought');
+  assert.equal(context.liqRsiText(14.9999), '15m RSI at liquidation ≈14.9999, extreme oversold');
   const closes = [44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28, 46.28, 46.00, 46.03, 46.41, 46.22, 45.64, 46.21, 46.25, 45.71, 46.45, 45.78, 45.35, 44.03, 44.18, 44.22, 44.57, 43.42, 42.66, 43.13];
   const interval = 15 * 60000, start = 1700000100000;
   const candles = closes.map((close, i) => ({ time: start + i * interval, close }));
@@ -859,10 +859,15 @@ test('15-minute RSI uses Wilder smoothing and strict alert thresholds', () => {
   assert.throws(() => context.liqCalculateRsi(candles.slice(0, -1), end), /incomplete/);
   assert.throws(() => context.liqCalculateRsi(candles.filter((_, i) => i !== 4), end), /incomplete/);
   assert.equal(context.liqCalculateRsi([...candles, { time: end, close: 9999 }], end), context.liqCalculateRsi(candles, end), 'open candle is excluded');
+  const atHigherPrice = context.liqCalculateRsi(candles, end, 50);
+  const atLowerPrice = context.liqCalculateRsi(candles, end, 40);
+  assert.ok(atHigherPrice > atLowerPrice, 'the liquidation execution price changes the event-time RSI');
+  assert.equal(context.liqCalculateRsi(candles, end, 50), context.liqCalculateRsi([...candles, { time: end, close: 1000 }], end, 50), 'future candle close is never used');
+  assert.throws(() => context.liqCalculateRsi(candles, end, 0), /Invalid liquidation price/);
 });
 
 test('key-level RSI is fetched for its exchange, displayed, cached and shared', async () => {
-  const interval = 15 * 60000, end = Math.floor(Date.now() / interval) * interval;
+  const interval = 15 * 60000, now = Date.now(), end = Math.floor(now / interval) * interval;
   const requests = [], storage = new Map(), elements = new Map();
   const node = () => ({ textContent: '', children: [], classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; }, addEventListener() {}, setAttribute() {} });
   const context = liquidationContext({
@@ -882,22 +887,23 @@ test('key-level RSI is fetched for its exchange, displayed, cached and shared', 
       throw new Error('offline');
     }
   });
-  context.addLiquidation({ exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 100, notional: 20000, time: end + 1000 });
+  context.addLiquidation({ exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 100, notional: 20000, time: now });
   for (let i = 0; i < 4; i++) await new Promise(setImmediate);
   const row = vm.runInContext('liqState.rows[0]', context);
   assert.equal(row.rsi, 100);
   assert.match(requests[0], /symbol=BTCUSDT&interval=15/);
   const level = elements.get('#liquidation-list').children[0].children[1];
   assert.equal(level.children[0].textContent, '▲');
-  assert.match(level.children[1], /15m RSI 100, extreme overbought/);
+  assert.match(level.children[1], /15m RSI at liquidation ≈100, extreme overbought/);
   assert.equal(JSON.parse(storage.get('wickbreaker-liquidations-v1'))[0].rsi, 100);
-  await context.loadLiquidationRsi({ exchange: 'Bybit', symbol: 'BTCUSDT', time: end + 2000 });
+  const changedRsi = await context.loadLiquidationRsi({ exchange: 'Bybit', symbol: 'BTCUSDT', price: 95, time: now });
+  assert.ok(changedRsi < 100, 'each event uses its own price despite sharing cached candles');
   assert.equal(requests.length, 1, 'concurrent alerts reuse the same candle snapshot');
   assert.equal(context.liqCachedRows(JSON.parse(storage.get('wickbreaker-liquidations-v1')))[0].rsi, 100);
-  context.addLiquidation({ exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 95, notional: 20000, time: end + 2000 });
+  context.addLiquidation({ exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 95, notional: 20000, time: now + 1 });
   for (let i = 0; i < 4; i++) await new Promise(setImmediate);
   const second = elements.get('#liquidation-list').children[0].children[1];
-  assert.equal(second.textContent, '15m RSI 100, extreme overbought', 'extreme RSI is shown even without a key level');
+  assert.match(second.textContent, /15m RSI at liquidation ≈[\d.]+, overbought/, 'RSI is shown even without a key level');
 });
 
 test('RSI reads Hyperliquid and Bitget candles for the event market', async () => {
@@ -915,12 +921,13 @@ test('RSI reads Hyperliquid and Bitget candles for the event market', async () =
     }
     throw new Error('offline');
   } });
-  assert.equal(await context.loadLiquidationRsi({ exchange: 'Hyperliquid', symbol: 'xyz:TSLA', time: end + 1000 }), 0);
+  assert.equal(await context.loadLiquidationRsi({ exchange: 'Hyperliquid', symbol: 'xyz:TSLA', price: 100, time: end + 1000 }), 0);
   assert.equal(calls[0].coin, 'xyz:TSLA');
   assert.equal(calls[0].interval, '15m');
-  assert.equal(await context.loadLiquidationRsi({ exchange: 'Bitget', symbol: 'BTCUSDT', time: end + 1000 }), 0);
+  assert.equal(await context.loadLiquidationRsi({ exchange: 'Bitget', symbol: 'BTCUSDT', price: 100, time: end + 1000 }), 0);
   assert.match(calls[1], /symbol=BTCUSDT&productType=USDT-FUTURES&granularity=15m/);
-  await assert.rejects(context.loadLiquidationRsi({ exchange: 'Bitget', symbol: 'BADUSDT', time: end - interval * 500 }), /incomplete/);
+  await assert.rejects(context.loadLiquidationRsi({ exchange: 'Bitget', symbol: 'BADUSDT', price: 100, time: end - interval * 500 }), /incomplete/);
+  await assert.rejects(context.loadLiquidationRsi({ exchange: 'Bitget', symbol: 'BTCUSDT', time: end }), /Invalid liquidation price/);
 });
 
 test('volatility label updates its full text color and clears it on a tie', () => {
