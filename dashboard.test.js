@@ -10,12 +10,12 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=21"/);
+  assert.match(html, /src="hyperliquid\.js\?v=22"/);
   assert.match(html, /src="key-levels\.js\?v=4"/);
   assert.match(html, /src="whales\.js\?v=8"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=19"/);
-  assert.match(html, /src="liquidations\.js\?v=15"/);
+  assert.match(html, /src="feeds\.js\?v=20"/);
+  assert.match(html, /src="liquidations\.js\?v=16"/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
   assert.doesNotMatch(html, /BREAKING · LATEST FIRST/);
@@ -122,10 +122,10 @@ test('combines completed one-minute candles and makes partial results explicit',
 
   vm.runInContext(`sources.Hyperliquid.records = Array.from({length: 12}, (_, i) =>
     ({coin: 'COIN' + i, count: 12 - i, price: 1, end: windowEnd()})); renderMarkets()`, context);
-  assert.equal((element('#ticker-rows').innerHTML.match(/<tr[ >]/g) || []).length, 11);
-  assert.match(element('#ticker-rows').innerHTML, /COIN10/);
-  assert.doesNotMatch(element('#ticker-rows').innerHTML, /COIN11/);
-  assert.equal(topCalls.at(-1).length, 11, 'news receives all displayed tickers');
+  assert.equal((element('#ticker-rows').innerHTML.match(/<tr[ >]/g) || []).length, 10);
+  assert.match(element('#ticker-rows').innerHTML, /COIN9/);
+  assert.doesNotMatch(element('#ticker-rows').innerHTML, /COIN10/);
+  assert.equal(topCalls.at(-1).length, 10, 'news receives all displayed tickers');
   assert.equal(liqTopCalls.at(-1).join(), topCalls.at(-1).join(), 'liquidations use the displayed top tickers');
 
   let finishBinance;
@@ -340,7 +340,7 @@ test('news places a safe source link inline with the headline', () => {
   assert.equal(breaking.children[1].children[1].href, 'https://news.google.com/story');
 });
 
-test('news shows only the newest breaking tag and keeps four latest market stories visible', async () => {
+test('news shows only the newest breaking tag and keeps three latest market stories visible', async () => {
   const elements = new Map(), now = Date.now();
   function node() {
     return {
@@ -371,11 +371,11 @@ test('news shows only the newest breaking tag and keeps four latest market stori
   context.onTopAssets(['BTC']);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
-  assert.equal(list.children.length, 4);
-  assert.deepEqual(list.children.map((item) => item.children[1].textContent), ['Bitcoin story 0', 'Bitcoin story 1', 'Bitcoin story 2', 'Bitcoin story 3']);
+  assert.equal(list.children.length, 3);
+  assert.deepEqual(list.children.map((item) => item.children[1].textContent), ['Bitcoin story 0', 'Bitcoin story 1', 'Bitcoin story 2']);
   assert.ok(list.children.every((item) => item.tagEl.textContent === ''), 'market ticker tags are absent');
-  assert.ok(list.children.every((item) => !item.hidden), 'all four stories remain visible even when the list needs scrolling');
-  assert.equal(element('#news-count').textContent, '04');
+  assert.ok(list.children.every((item) => !item.hidden), 'all three stories remain visible');
+  assert.equal(element('#news-count').textContent, '03');
   const breaking = element('#breaking-list').children;
   assert.equal(breaking.length, 3);
   assert.deepEqual(breaking.map((item) => item.tagEl.textContent), ['BREAKING', '', '']);
@@ -422,7 +422,7 @@ test('news restores saved stories immediately and retains newer cached stories t
   storage.set('wickbreaker-market-news-v1', JSON.stringify(cachedNews));
   const second = launch('offline');
   assert.equal(second.elements.get('#news-count').textContent, '01', 'market headlines restored before network resolves');
-  assert.equal(vm.runInContext('marketEntries[0].symbols.length', second.context), 11, 'restored stories retain all eleven ticker matches');
+  assert.equal(vm.runInContext('marketEntries[0].symbols.length', second.context), 10, 'restored stories retain up to ten ticker matches');
   assert.equal(second.elements.get('#news-updated').textContent, '');
   assert.doesNotMatch(second.elements.get('#news-list').children[0].timeEl.textContent, /cached/i);
   assert.equal(second.elements.get('#breaking-list').children.length, 1, 'breaking headlines restored immediately');
@@ -571,9 +571,9 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.match(list.children[0].className, /long/);
   assert.equal(line(list.children[0])[2], ' on ');
   assert.equal(line(list.children[0])[3].textContent, 'BitGet');
-  assert.equal(line(list.children[0])[4], ' (');
-  assert.equal(line(list.children[0])[5].dateTime, new Date(now).toISOString());
-  assert.equal(line(list.children[0])[6], ')');
+  assert.equal(line(list.children[0]).length, 4);
+  assert.equal(list.children[0].children.at(-1).dateTime, new Date(now).toISOString());
+  assert.equal(list.children[0].children.at(-1).textContent, new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
   assert.match(line(list.children[0])[3].href, /^https:\/\/www\.bitget\.com\/futures\/usdt\/TSLAUSDT/);
   assert.equal(line(list.children[1])[0], '🟢 #ETH Liquidated Short: $25K at ');
   assert.equal(line(list.children[1])[1].textContent, '$2,500');
@@ -581,7 +581,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · 2 seen · Bitget LIVE · 2 seen/);
   buttons[1].handler();
   assert.equal(list.children.length, 1, 'exchange filter applies');
-  assert.equal(line(list.children[0]).length, 4);
+  assert.equal(line(list.children[0]).length, 1);
   assert.equal(line(list.children[0])[0].children[0], '🟢 #ETH Liquidated Short: $25K at ');
   assert.equal(line(list.children[0])[0].children[1].textContent, '$2,500');
   assert.equal(line(list.children[0])[0].children[1].className, 'liq-price');
@@ -593,7 +593,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.equal(imminent.children[0].children[0].children[1].textContent, '$2,499');
   assert.equal(imminent.children[0].children[0].children[1].className, 'liq-price');
   assert.equal(imminent.children[0].children[0].children[2], ')');
-  assert.equal(imminent.children[0].children[2].dateTime, new Date(now).toISOString());
+  assert.equal(imminent.children.at(-1).dateTime, new Date(now).toISOString());
 });
 
 test('liquidation cache restores dated events, omits imminent alerts, and deduplicates replayed events', () => {
@@ -617,7 +617,8 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   first.context.addLiquidation({ ...event, imminent: true, user: '0x1', distance: 0.1, liquidationPrice: 60.5 });
   const restored = launch(), list = restored.elements.get('#liquidation-list');
   assert.equal(list.children.length, 1, 'imminent estimates are not persisted');
-  assert.doesNotMatch(list.children[0].children[0].children[5].textContent, /cached/i);
+  assert.equal(list.children[0].children.at(-1).textContent, new Date(event.time).toLocaleString());
+  assert.equal(list.children[0].children.at(-1).dateTime, new Date(event.time).toISOString());
   assert.equal(list.children[0].children[0].children[2], ' on ');
   restored.context.addLiquidation(event);
   assert.equal(list.children.length, 1, 'replayed event is not duplicated');

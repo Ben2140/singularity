@@ -5,7 +5,7 @@ const BINANCE_API = 'https://fapi.binance.com';
 const MINUTE_MS = 60 * 1000;
 const WINDOW_MINUTES = 15;
 const SCAN_LIMIT = 50;
-const DISPLAY_LIMIT = 11;
+const DISPLAY_LIMIT = 10;
 const REFRESH_MS = 60000;
 const $ = selector => document.querySelector(selector);
 const sources = {

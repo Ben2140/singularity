@@ -1,5 +1,5 @@
 const RSS_BRIDGE = 'https://api.rss2json.com/v1/api.json?rss_url=';
-const NEWS_LIMIT = 4;
+const NEWS_LIMIT = 3;
 const BREAKING_LIMIT = 3;
 const X_ACCOUNTS = ['tradfi', 'watcherguru', 'FirstSquawk', 'kobeissiletter', 'DeItaone', 'financialjuice', 'unusual_whales'];
 const BREAKING_FEEDS = [
@@ -239,7 +239,7 @@ function restoreMarketNews() {
   if (!Array.isArray(cached)) return;
   const entries = cached.map((entry) => ({
     item: cachedNewsItem(entry?.item),
-    symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 11) : []
+    symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 10) : []
   })).filter((entry) => entry.item && entry.symbols.length && isRecentStory(entry.item))
     .sort((a, b) => parseFeedDate(b.item.pubDate) - parseFeedDate(a.item.pubDate));
   if (!entries.length) return;

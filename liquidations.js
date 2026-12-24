@@ -164,7 +164,6 @@ function liqRow(row, isNew) {
   time.textContent = row.cached
     ? new Date(row.time).toLocaleString()
     : new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  line.append(' (', time, ')');
   const rsi = liqRsiText(row.rsi);
   const level = row.keyLevel || rsi ? document.createElement('span') : null;
   if (level) {
@@ -178,7 +177,7 @@ function liqRow(row, isNew) {
       level.append(pin, ` ${row.keyLevel}${rsi ? ` (${rsi})` : ''}`);
     } else level.textContent = rsi;
   }
-  article.append(line, ...(level ? [level] : []));
+  article.append(line, ...(level ? [level] : []), time);
   return article;
 }
 function liqKey(event) {
