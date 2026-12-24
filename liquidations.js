@@ -161,6 +161,10 @@ function liqRow(row, isNew) {
   else line.append(link);
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
+  time.textContent = row.cached
+    ? new Date(row.time).toLocaleString()
+    : new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  line.append(' (', time, ')');
   const rsi = liqRsiText(row.rsi);
   const level = row.keyLevel || rsi ? document.createElement('span') : null;
   if (level) {
@@ -174,10 +178,7 @@ function liqRow(row, isNew) {
       level.append(pin, ` ${row.keyLevel}${rsi ? ` (${rsi})` : ''}`);
     } else level.textContent = rsi;
   }
-  time.textContent = row.cached
-    ? new Date(row.time).toLocaleString()
-    : new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  article.append(line, ...(level ? [level] : []), time);
+  article.append(line, ...(level ? [level] : []));
   return article;
 }
 function liqKey(event) {
@@ -221,12 +222,12 @@ function liqPersist() {
 }
 function liqRsiText(rsi) {
   if (!Number.isFinite(rsi) || rsi < 0 || rsi > 100) return '';
-  const label = rsi > 90 ? 'extreme overbought' : rsi > 75 ? 'overbought'
-    : rsi < 15 ? 'extreme oversold' : rsi < 25 ? 'oversold' : '';
+  const label = rsi > 90 ? 'Extreme Overbought' : rsi > 75 ? 'Overbought'
+    : rsi < 15 ? 'Extreme Oversold' : rsi < 25 ? 'Oversold' : '';
   const rounded = Number(rsi.toFixed(2));
   const crossesThreshold = (rsi > 90 && rounded <= 90) || (rsi > 75 && rounded <= 75)
     || (rsi < 15 && rounded >= 15) || (rsi < 25 && rounded >= 25);
-  return label ? `15m RSI at liquidation ≈${crossesThreshold ? rsi : rounded}, ${label}` : '';
+  return label ? `15m RSI at ≈ ${crossesThreshold ? rsi : rounded}, ${label}` : '';
 }
 function liqCalculateRsi(candles, time, eventPrice) {
   const end = Math.floor(time / LIQ_RSI_INTERVAL) * LIQ_RSI_INTERVAL;
