@@ -28,3 +28,5 @@ footer{display:flex;justify-content:space-between;gap:16px;padding:30px 0;color:
 .liq-level{font:11px "DM Mono",monospace;color:#f4c96b}
 .liquidation-panel .feed-heading{justify-content:flex-end;text-align:right}#liq-volatility.long{color:#ff8a7a}#liq-volatility.short{color:var(--lime)}
 .liq-level-pin.high{color:var(--lime)}.liq-level-pin.low{color:#ff8a7a}
+@media(min-width:1101px){.dashboard{grid-template-columns:minmax(0,.8fr) minmax(0,1.5fr) minmax(0,.9fr)}}
+.liq-level{overflow-wrap:anywhere}

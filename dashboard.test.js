@@ -15,7 +15,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   assert.match(html, /src="whales\.js\?v=8"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=19"/);
-  assert.match(html, /src="liquidations\.js\?v=13"/);
+  assert.match(html, /src="liquidations\.js\?v=14"/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
   assert.doesNotMatch(html, /BREAKING · LATEST FIRST/);
@@ -827,7 +827,7 @@ test('new high and low level markers have distinct directions and colors', () =>
   const node = () => ({ children: [], append(...items) { this.children.push(...items); } });
   const context = liquidationContext({ document: { addEventListener() {}, querySelector: () => ({ textContent: '', classList: { toggle() {} }, replaceChildren() {} }), querySelectorAll: () => [], createElement: node } });
   const event = { exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 100, notional: 10000, time: Date.now() };
-  for (const [label, marker, name] of [['New Daily/Weekly High', '▲', 'high'], ['New Daily/Weekly Low', '▼', 'low'], ['Daily Low', '📌', null]]) {
+  for (const [label, marker, name] of [['New Daily/Weekly High', '▲', 'high'], ['New Daily/Weekly Low', '▼', 'low'], ['Daily Low', '▼', 'low'], ['Weekly High', '▲', 'high'], ['Daily Open', '📌', null], ['Daily High / Weekly Low', '📌', null]]) {
     const row = context.liqRow({ ...event, keyLevel: `Key Levels: ${label} at $100` }, false);
     const pin = row.children[1].children[0];
     assert.equal(pin.textContent, marker);
@@ -839,6 +839,95 @@ test('new high and low level markers have distinct directions and colors', () =>
   const css = fs.readFileSync(require.resolve('./dashboard.css'), 'utf8');
   assert.match(css, /\.liq-level-pin\.high\{color:var\(--lime\)\}/);
   assert.match(css, /\.liq-level-pin\.low\{color:#ff8a7a\}/);
+});
+
+test('15-minute RSI uses Wilder smoothing and strict alert thresholds', () => {
+  const context = liquidationContext();
+  for (const [value, expected] of [[100, 'extreme overbought'], [90.1, 'extreme overbought'], [90, 'overbought'], [75.01, 'overbought'], [75, ''], [25, ''], [24.99, 'oversold'], [15, 'oversold'], [14.99, 'extreme oversold'], [0, 'extreme oversold']]) {
+    const text = context.liqRsiText(value);
+    if (expected) assert.ok(text.endsWith(expected), `${value}: ${text}`);
+    else assert.equal(text, '');
+  }
+  assert.equal(context.liqRsiText(75.0001), '15m RSI at liquidation ≈75.0001, overbought');
+  assert.equal(context.liqRsiText(14.9999), '15m RSI at liquidation ≈14.9999, extreme oversold');
+  const closes = [44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28, 46.28, 46.00, 46.03, 46.41, 46.22, 45.64, 46.21, 46.25, 45.71, 46.45, 45.78, 45.35, 44.03, 44.18, 44.22, 44.57, 43.42, 42.66, 43.13];
+  const interval = 15 * 60000, start = 1700000100000;
+  const candles = closes.map((close, i) => ({ time: start + i * interval, close }));
+  const end = start + closes.length * interval;
+  assert.ok(Math.abs(context.liqCalculateRsi(candles, end) - 37.77) < 0.02);
+  assert.equal(context.liqCalculateRsi(Array.from({ length: 15 }, (_, i) => ({ time: start + i * interval, close: 10 })), start + 15 * interval), 50);
+  assert.throws(() => context.liqCalculateRsi(candles.slice(0, -1), end), /incomplete/);
+  assert.throws(() => context.liqCalculateRsi(candles.filter((_, i) => i !== 4), end), /incomplete/);
+  assert.equal(context.liqCalculateRsi([...candles, { time: end, close: 9999 }], end), context.liqCalculateRsi(candles, end), 'open candle is excluded');
+  const atHigherPrice = context.liqCalculateRsi(candles, end, 50);
+  const atLowerPrice = context.liqCalculateRsi(candles, end, 40);
+  assert.ok(atHigherPrice > atLowerPrice, 'the liquidation execution price changes the event-time RSI');
+  assert.equal(context.liqCalculateRsi(candles, end, 50), context.liqCalculateRsi([...candles, { time: end, close: 1000 }], end, 50), 'future candle close is never used');
+  assert.throws(() => context.liqCalculateRsi(candles, end, 0), /Invalid liquidation price/);
+});
+
+test('key-level RSI is fetched for its exchange, displayed, cached and shared', async () => {
+  const interval = 15 * 60000, now = Date.now(), end = Math.floor(now / interval) * interval;
+  const requests = [], storage = new Map(), elements = new Map();
+  const node = () => ({ textContent: '', children: [], classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; }, addEventListener() {}, setAttribute() {} });
+  const context = liquidationContext({
+    document: { addEventListener() {}, querySelector: key => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => [], createElement: node },
+    localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) },
+    fetch: async (url, options) => {
+      const body = JSON.parse(options?.body || '{}');
+      if (body.type === 'candleSnapshot' && body.req.interval === '1d') {
+        const today = Math.floor(Date.now() / 86400000) * 86400000;
+        return { ok: true, json: async () => [{ t: today, o: '100', h: '100', l: '90' }] };
+      }
+      if (url.includes('/v5/market/kline')) {
+        requests.push(url);
+        const list = Array.from({ length: 20 }, (_, i) => [String(end - (20 - i) * interval), '0', '0', '0', String(80 + i)]);
+        return { ok: true, json: async () => ({ retCode: 0, result: { list: list.reverse() } }) };
+      }
+      throw new Error('offline');
+    }
+  });
+  context.addLiquidation({ exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 100, notional: 20000, time: now });
+  for (let i = 0; i < 4; i++) await new Promise(setImmediate);
+  const row = vm.runInContext('liqState.rows[0]', context);
+  assert.equal(row.rsi, 100);
+  assert.match(requests[0], /symbol=BTCUSDT&interval=15/);
+  const level = elements.get('#liquidation-list').children[0].children[1];
+  assert.equal(level.children[0].textContent, '▲');
+  assert.match(level.children[1], /15m RSI at liquidation ≈100, extreme overbought/);
+  assert.equal(JSON.parse(storage.get('wickbreaker-liquidations-v1'))[0].rsi, 100);
+  const changedRsi = await context.loadLiquidationRsi({ exchange: 'Bybit', symbol: 'BTCUSDT', price: 95, time: now });
+  assert.ok(changedRsi < 100, 'each event uses its own price despite sharing cached candles');
+  assert.equal(requests.length, 1, 'concurrent alerts reuse the same candle snapshot');
+  assert.equal(context.liqCachedRows(JSON.parse(storage.get('wickbreaker-liquidations-v1')))[0].rsi, 100);
+  context.addLiquidation({ exchange: 'Bybit', symbol: 'BTCUSDT', coin: 'BTC', side: 'LONG', price: 95, notional: 20000, time: now + 1 });
+  for (let i = 0; i < 4; i++) await new Promise(setImmediate);
+  const second = elements.get('#liquidation-list').children[0].children[1];
+  assert.match(second.textContent, /15m RSI at liquidation ≈[\d.]+, overbought/, 'RSI is shown even without a key level');
+});
+
+test('RSI reads Hyperliquid and Bitget candles for the event market', async () => {
+  const interval = 15 * 60000, end = Math.floor(Date.now() / interval) * interval;
+  const calls = [];
+  const context = liquidationContext({ fetch: async (url, options) => {
+    const body = JSON.parse(options?.body || '{}');
+    if (body.type === 'candleSnapshot') {
+      calls.push(body.req);
+      return { ok: true, json: async () => Array.from({ length: 20 }, (_, i) => ({ t: end - (20 - i) * interval, c: 120 - i })) };
+    }
+    if (url.includes('api.bitget.com')) {
+      calls.push(url);
+      return { ok: true, json: async () => ({ code: '00000', data: Array.from({ length: 20 }, (_, i) => [end - (20 - i) * interval, 0, 0, 0, 120 - i]) }) };
+    }
+    throw new Error('offline');
+  } });
+  assert.equal(await context.loadLiquidationRsi({ exchange: 'Hyperliquid', symbol: 'xyz:TSLA', price: 100, time: end + 1000 }), 0);
+  assert.equal(calls[0].coin, 'xyz:TSLA');
+  assert.equal(calls[0].interval, '15m');
+  assert.equal(await context.loadLiquidationRsi({ exchange: 'Bitget', symbol: 'BTCUSDT', price: 100, time: end + 1000 }), 0);
+  assert.match(calls[1], /symbol=BTCUSDT&productType=USDT-FUTURES&granularity=15m/);
+  await assert.rejects(context.loadLiquidationRsi({ exchange: 'Bitget', symbol: 'BADUSDT', price: 100, time: end - interval * 500 }), /incomplete/);
+  await assert.rejects(context.loadLiquidationRsi({ exchange: 'Bitget', symbol: 'BTCUSDT', time: end }), /Invalid liquidation price/);
 });
 
 test('volatility label updates its full text color and clears it on a tie', () => {

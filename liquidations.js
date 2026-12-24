@@ -6,6 +6,9 @@ const LIQ_HL_MARKETS = 100;
 const LIQ_AGG_MS = 5000;
 const LIQ_BYBIT_SYMBOLS = 150;
 const LIQ_IMMINENT_PCT = 0.5;
+const LIQ_RSI_INTERVAL = 15 * 60000;
+const LIQ_RSI_PERIOD = 14;
+const liqRsiCache = new Map();
 const BYBIT_HOSTS = ['api.bybit.com', 'api.bytick.com'];
 const BYBIT_FALLBACK = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'ADA', 'AVAX', 'LINK', 'SUI', 'LTC', 'BCH', 'DOT', 'TRX', 'NEAR', 'APT', 'ARB', 'OP', 'INJ', 'TON', 'HYPE', 'PEPE', 'WIF', 'AAVE', 'UNI', 'FIL', 'ATOM', 'TIA', 'SEI', 'ENA'].map((coin) => `${coin}USDT`);
 const LIQ_HL_INFO = 'https://api.hyperliquid.xyz/info';
@@ -101,7 +104,7 @@ function liqRender(newKey) {
   label.classList.toggle('short', volatility.side === 'SHORT');
   const visible = liqState.rows.filter((row) => liqIsTop(row.coin) && (liqState.filter === 'all' || row.exchange === liqState.filter)).slice(0, LIQ_LIMIT);
   const list = liqDom('#liquidation-list');
-  const keys = JSON.stringify([liqState.filter, liqTopAssets.size > 0, ...visible.map((row) => [liqKey(row), row.keyLevel || ''])]);
+  const keys = JSON.stringify([liqState.filter, liqTopAssets.size > 0, ...visible.map((row) => [liqKey(row), row.keyLevel || '', row.rsi ?? null])]);
   if (keys !== renderedLiqKeys && !visible.length) {
     const empty = document.createElement('p');
     empty.className = 'live-empty';
@@ -158,15 +161,18 @@ function liqRow(row, isNew) {
   else line.append(link);
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
-  const level = row.keyLevel ? document.createElement('span') : null;
+  const rsi = liqRsiText(row.rsi);
+  const level = row.keyLevel || rsi ? document.createElement('span') : null;
   if (level) {
     level.className = 'liq-level';
-    const directions = [...row.keyLevel.matchAll(/\bNew (?:Daily|Weekly)(?:\/(?:Daily|Weekly))* (High|Low)\b/g)].map((match) => match[1]);
-    const direction = directions.length && directions.every((kind) => kind === directions[0]) ? directions[0] : null;
-    const pin = document.createElement('span');
-    pin.className = direction ? `liq-level-pin ${direction.toLowerCase()}` : 'liq-level-pin';
-    pin.textContent = direction === 'High' ? '▲' : direction === 'Low' ? '▼' : '📌';
-    level.append(pin, ` ${row.keyLevel}`);
+    if (row.keyLevel) {
+      const directions = [...row.keyLevel.matchAll(/\b(High|Low)\b/g)].map((match) => match[1]);
+      const direction = directions.length && directions.every((kind) => kind === directions[0]) ? directions[0] : null;
+      const pin = document.createElement('span');
+      pin.className = direction ? `liq-level-pin ${direction.toLowerCase()}` : 'liq-level-pin';
+      pin.textContent = direction === 'High' ? '▲' : direction === 'Low' ? '▼' : '📌';
+      level.append(pin, ` ${row.keyLevel}${rsi ? ` (${rsi})` : ''}`);
+    } else level.textContent = rsi;
   }
   time.textContent = row.cached
     ? new Date(row.time).toLocaleString()
@@ -199,16 +205,94 @@ function addLiquidation(event) {
   }
   liqPersist();
   liqRender(key);
-  if (!event.imminent) liqAttachKeyLevel(event);
+  if (!event.imminent) {
+    liqAttachKeyLevel(event);
+    liqAttachRsi(event);
+  }
 }
 function liqPersist() {
   const rows = new Map(liqCachedRows(feedCache.read('wickbreaker-liquidations-v1')).filter((row) => liqIsTop(row.coin)).map((row) => [liqKey(row), row]));
   for (const row of liqState.rows.filter((item) => !item.imminent)) {
     const previous = rows.get(liqKey(row));
-    rows.set(liqKey(row), { ...previous, ...row, keyLevel: row.keyLevel || previous?.keyLevel });
+    rows.set(liqKey(row), { ...previous, ...row, keyLevel: row.keyLevel || previous?.keyLevel, rsi: row.rsi ?? previous?.rsi });
   }
-  feedCache.write('wickbreaker-liquidations-v1', liqLimitRows([...rows.values()]).map(({ exchange, symbol, coin, side, price, notional, time, keyLevel }) =>
-    ({ exchange, symbol, coin, side, price, notional, time, ...(keyLevel ? { keyLevel } : {}) })));
+  feedCache.write('wickbreaker-liquidations-v1', liqLimitRows([...rows.values()]).map(({ exchange, symbol, coin, side, price, notional, time, keyLevel, rsi }) =>
+    ({ exchange, symbol, coin, side, price, notional, time, ...(keyLevel ? { keyLevel } : {}), ...(Number.isFinite(rsi) ? { rsi } : {}) })));
+}
+function liqRsiText(rsi) {
+  if (!Number.isFinite(rsi) || rsi < 0 || rsi > 100) return '';
+  const label = rsi > 90 ? 'extreme overbought' : rsi > 75 ? 'overbought'
+    : rsi < 15 ? 'extreme oversold' : rsi < 25 ? 'oversold' : '';
+  const rounded = Number(rsi.toFixed(2));
+  const crossesThreshold = (rsi > 90 && rounded <= 90) || (rsi > 75 && rounded <= 75)
+    || (rsi < 15 && rounded >= 15) || (rsi < 25 && rounded >= 25);
+  return label ? `15m RSI at liquidation ≈${crossesThreshold ? rsi : rounded}, ${label}` : '';
+}
+function liqCalculateRsi(candles, time, eventPrice) {
+  const end = Math.floor(time / LIQ_RSI_INTERVAL) * LIQ_RSI_INTERVAL;
+  const rows = candles.map((row) => ({ time: Number(row.time), close: Number(row.close) }))
+    .filter((row) => Number.isFinite(row.time) && row.time % LIQ_RSI_INTERVAL === 0 && row.time < end && Number.isFinite(row.close) && row.close > 0)
+    .sort((a, b) => a.time - b.time);
+  if (rows.length <= LIQ_RSI_PERIOD || rows.at(-1).time !== end - LIQ_RSI_INTERVAL
+    || rows.some((row, i) => i > 0 && row.time - rows[i - 1].time !== LIQ_RSI_INTERVAL)) throw new Error('Insufficient or incomplete 15-minute candles');
+  if (eventPrice !== undefined) {
+    if (!Number.isFinite(eventPrice) || !(eventPrice > 0)) throw new Error('Invalid liquidation price for RSI');
+    rows.push({ time: end, close: eventPrice });
+  }
+  let gain = 0, loss = 0;
+  for (let i = 1; i < rows.length; i++) {
+    const change = rows[i].close - rows[i - 1].close;
+    if (i <= LIQ_RSI_PERIOD) { gain += Math.max(change, 0); loss += Math.max(-change, 0); }
+    else {
+      gain = (gain * (LIQ_RSI_PERIOD - 1) + Math.max(change, 0)) / LIQ_RSI_PERIOD;
+      loss = (loss * (LIQ_RSI_PERIOD - 1) + Math.max(-change, 0)) / LIQ_RSI_PERIOD;
+    }
+    if (i === LIQ_RSI_PERIOD) { gain /= LIQ_RSI_PERIOD; loss /= LIQ_RSI_PERIOD; }
+  }
+  return gain === 0 && loss === 0 ? 50 : loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+}
+function loadLiquidationRsi(event) {
+  if (!Number.isFinite(event.price) || !(event.price > 0)) return Promise.reject(new Error('Invalid liquidation price for RSI'));
+  const end = Math.floor(event.time / LIQ_RSI_INTERVAL) * LIQ_RSI_INTERVAL;
+  const key = `${event.exchange}|${event.symbol}|${end}`;
+  if (liqRsiCache.has(key)) return liqRsiCache.get(key).then((rows) => liqCalculateRsi(rows, event.time, event.price));
+  const promise = (async () => {
+    let rows;
+    if (event.exchange === 'Hyperliquid') {
+      const data = await liqJSON(LIQ_HL_INFO, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'candleSnapshot', req: { coin: event.symbol, interval: '15m', startTime: end - 200 * LIQ_RSI_INTERVAL, endTime: end - 1 } }) });
+      if (!Array.isArray(data)) throw new Error('Unexpected Hyperliquid candle response');
+      rows = data.map((row) => ({ time: row.t, close: row.c }));
+    } else if (event.exchange === 'Bybit') {
+      let data;
+      for (const host of BYBIT_HOSTS) {
+        try {
+          data = await liqJSON(`https://${host}/v5/market/kline?category=linear&symbol=${encodeURIComponent(event.symbol)}&interval=15&end=${end - 1}&limit=200`);
+          if (data?.retCode !== 0 || !Array.isArray(data.result?.list)) throw new Error('Unexpected Bybit candle response');
+          break;
+        } catch (error) { console.warn(`Bybit RSI candles unavailable from ${host}`, error); data = null; }
+      }
+      if (!data) throw new Error('Bybit RSI candles unavailable');
+      rows = data.result.list.map((row) => ({ time: row[0], close: row[4] }));
+    } else if (event.exchange === 'Bitget') {
+      const data = await liqJSON(`https://api.bitget.com/api/v2/mix/market/candles?symbol=${encodeURIComponent(event.symbol)}&productType=USDT-FUTURES&granularity=15m&endTime=${end - 1}&limit=200`);
+      if (data?.code !== '00000' || !Array.isArray(data.data)) throw new Error('Unexpected Bitget candle response');
+      rows = data.data.map((row) => ({ time: row[0], close: row[4] }));
+    } else throw new Error('Unsupported RSI exchange');
+    return rows;
+  })().catch((error) => { if (liqRsiCache.get(key) === promise) liqRsiCache.delete(key); throw error; });
+  liqRsiCache.set(key, promise);
+  if (liqRsiCache.size > 200) liqRsiCache.delete(liqRsiCache.keys().next().value);
+  return promise.then((rows) => liqCalculateRsi(rows, event.time, event.price));
+}
+async function liqAttachRsi(event) {
+  try {
+    const rsi = await loadLiquidationRsi(event);
+    if (!liqRsiText(rsi)) return;
+    event.rsi = rsi;
+    liqPersist();
+    liqRender();
+  } catch (error) { console.warn('Liquidation RSI unavailable', error); }
 }
 // Looks up the market's daily/weekly levels and annotates the alert when the liquidation price lands on one.
 async function liqAttachKeyLevel(event) {
@@ -532,7 +616,7 @@ function liqCachedRows(raw) {
     && typeof row.symbol === 'string' && typeof row.coin === 'string' && ['LONG', 'SHORT'].includes(row.side)
     && Number.isFinite(row.price) && row.price > 0 && Number.isFinite(row.notional) && row.notional >= LIQ_MIN_NOTIONAL
     && Number.isFinite(row.time) && row.time > 0 && row.time <= Date.now() + 60000 && !row.imminent))
-    .map((row) => ({ ...row, keyLevel: typeof row.keyLevel === 'string' ? row.keyLevel.slice(0, 200)
+    .map((row) => ({ ...row, rsi: Number.isFinite(row.rsi) && row.rsi >= 0 && row.rsi <= 100 ? row.rsi : undefined, keyLevel: typeof row.keyLevel === 'string' ? row.keyLevel.slice(0, 200)
       .replace(/^New Key Level(s?): /, 'Key Level$1: New ')
       .replace(/\bNew (Daily|Weekly)\/New (Daily|Weekly) (High|Low)\b/g, 'New $1/$2 $3') : undefined, cached: true }));
 }
@@ -547,6 +631,7 @@ function liqSyncFromCache() {
     const key = liqKey(row), known = liqState.rows.find((item) => liqKey(item) === key);
     if (known) {
       if (row.keyLevel && !known.keyLevel) { known.keyLevel = row.keyLevel; changed = true; }
+      if (Number.isFinite(row.rsi) && !Number.isFinite(known.rsi)) { known.rsi = row.rsi; changed = true; }
       continue;
     }
     liqState.seen.add(key);
