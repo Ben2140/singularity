@@ -10,12 +10,12 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=28"/);
+  assert.match(html, /src="hyperliquid\.js\?v=29"/);
   assert.match(html, /src="key-levels\.js\?v=6"/);
-  assert.match(html, /src="whales\.js\?v=12"/);
+  assert.match(html, /src="whales\.js\?v=13"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=22"/);
-  assert.match(html, /src="liquidations\.js\?v=17"/);
+  assert.match(html, /src="liquidations\.js\?v=18"/);
   assert.match(html, /<span id="market-session"[^>]*><\/span><span id="liq-volatility">/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
@@ -37,7 +37,7 @@ test('combines completed one-minute candles and makes partial results explicit',
     });
     return elements.get(selector);
   }
-  let failBinance = false, failBuilder = false;
+  let failBinance = false, failBuilder = false, failBtcCandles = false;
   const topCalls = [], liqTopCalls = [];
   const context = vm.createContext({
     document: { querySelector: element, addEventListener() {} },
@@ -71,6 +71,7 @@ test('combines completed one-minute candles and makes partial results explicit',
       if (request.type === 'candleSnapshot') {
         assert.equal(request.req.interval, '1m');
         assert.equal(request.req.endTime + 1 - request.req.startTime, 15 * 60000);
+        if (failBtcCandles && request.req.coin === 'BTC') return { ok: false, status: 429 };
       }
       return { ok: true, json: async () => request.type === 'metaAndAssetCtxs'
         ? [{ universe: [{ name: 'BTC' }, { name: 'ETH' }] }, [{ markPx: '50000', prevDayPx: '49000', dayNtlVlm: '100' }, { markPx: '2500', dayNtlVlm: '50' }]]
@@ -97,19 +98,32 @@ test('combines completed one-minute candles and makes partial results explicit',
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /class="rank"|PERP/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /HL MARK|BIN LAST|exchange-detail/);
   assert.match(element('#market-status').textContent, /Hyperliquid: OK 3\/3 scanned · Binance: OK 3\/3 scanned/);
+  failBtcCandles = true;
+  await vm.runInContext('refreshMarkets()', context);
+  assert.match(element('#market-status').textContent, /Hyperliquid: PARTIAL 2\/3 scanned/);
+  assert.equal(topCalls.at(-1)[0], 'BTC', 'a failed high-volume market retains its last count');
+  assert.equal(vm.runInContext("sources.Hyperliquid.records.filter(record => record.symbol === 'BTC').length", context), 1);
+  failBtcCandles = false;
   failBinance = true;
   await vm.runInContext('refreshMarkets()', context);
   assert.match(element('#market-status').textContent, /Binance: STALE/, 'previous rows stay visible while an exchange is failing');
   assert.equal(element('#connection-state').textContent, 'PARTIAL DATA');
   assert.match(element('#ticker-rows').innerHTML, /ETH/);
   vm.runInContext('Object.values(sources).forEach(source => source.records.forEach(record => record.end -= 7 * MINUTE_MS)); renderMarkets()', context);
-  assert.equal(element('#ticker-rows').innerHTML, '', 'stale windows are not displayed');
-  assert.equal(element('#connection-state').textContent, 'UNAVAILABLE');
-  assert.equal(liqTopCalls.at(-1).length, 0, 'liquidations stop when market rankings expire');
+  assert.match(element('#ticker-rows').innerHTML, /BTC/, 'older rankings remain visible during failures');
+  assert.equal(element('#connection-state').textContent, 'STALE RANKINGS');
+  assert.equal(element('#market-status').hidden, false);
+  assert.ok(liqTopCalls.at(-1).length, 'liquidations retain the last known tickers');
   failBuilder = true;
   await vm.runInContext('refreshMarkets()', context);
   assert.match(element('#market-status').textContent, /Hyperliquid: PARTIAL 2\/2 scanned/);
-  assert.doesNotMatch(element('#ticker-rows').innerHTML, /TSLA/);
+  assert.match(element('#ticker-rows').innerHTML, /TSLA/, 'a failed builder discovery retains its last known markets');
+  failBuilder = false;
+  failBinance = false;
+  await vm.runInContext('refreshMarkets()', context);
+  assert.equal(vm.runInContext("sources.Hyperliquid.records.filter(record => record.symbol === 'BTC').length", context), 1, 'recovery replaces retained counts');
+  assert.equal(element('#connection-state').textContent, 'DATA AVAILABLE', 'the stale warning clears when both exchanges recover');
+  assert.equal(element('#market-status').hidden, true);
 
   assert.equal(vm.runInContext(`sumCandles(
     Array.from({length: 15}, (_, i) => ({t: 900000 + i * 60000, n: i + 1})),
@@ -121,7 +135,7 @@ test('combines completed one-minute candles and makes partial results explicit',
     Array.from({length: 15}, (_, i) => ({t: 900000 + (i === 14 ? 13 : i) * 60000, n: 1})),
     1800000, item => item.t, item => item.n)`, context), null, 'duplicate minutes cannot fill a gap');
 
-  vm.runInContext(`sources.Hyperliquid.records = Array.from({length: 12}, (_, i) =>
+  vm.runInContext(`sources.Binance.records = []; sources.Hyperliquid.records = Array.from({length: 12}, (_, i) =>
     ({coin: 'COIN' + i, count: 12 - i, price: 1, end: windowEnd()})); renderMarkets()`, context);
   assert.equal((element('#ticker-rows').innerHTML.match(/<tr[ >]/g) || []).length, 10);
   assert.match(element('#ticker-rows').innerHTML, /COIN9/);
@@ -141,6 +155,42 @@ test('combines completed one-minute candles and makes partial results explicit',
   await pending;
   assert.match(element('#ticker-rows').innerHTML, />NEW</);
   assert.equal(element('#connection-state').textContent, 'PARTIAL DATA');
+});
+
+test('partial scans retain only eligible missing markets and replace them after recovery', async () => {
+  const elements = new Map();
+  const element = selector => {
+    if (!elements.has(selector)) elements.set(selector, { textContent: '', innerHTML: '', hidden: false,
+      classList: { toggle() {} }, addEventListener() {}, querySelectorAll: () => [] });
+    return elements.get(selector);
+  };
+  const context = vm.createContext({
+    document: { querySelector: element, addEventListener() {} }, fetch: () => new Promise(() => {}),
+    AbortSignal, console, setInterval() {}
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
+  vm.runInContext(`refreshing = false;
+    sources.Hyperliquid = { status: 'OK', total: 3, scanned: 3, records: [
+      {symbol: 'BTC', coin: 'BTC', price: 100, count: 100, end: windowEnd()},
+      {symbol: 'ETH', coin: 'ETH', price: 10, count: 50, end: windowEnd()},
+      {symbol: 'OLD', coin: 'OLD', price: 1, count: 25, end: windowEnd()}
+    ]};
+    loadHyperliquid = async () => ({records: [{symbol: 'ETH', coin: 'ETH', price: 11, count: 60, end: windowEnd()}],
+      total: 2, candidateSymbols: ['BTC', 'ETH']});
+    loadBinance = async () => ({records: [], total: 0});`, context);
+  await context.refreshMarkets();
+  assert.equal(vm.runInContext("sources.Hyperliquid.records.map(r => r.symbol).sort().join(',')", context), 'BTC,ETH');
+  assert.equal(vm.runInContext("sources.Hyperliquid.records.find(r => r.symbol === 'BTC').count", context), 100);
+  assert.match(element('#market-status').textContent, /PARTIAL 1\/2 scanned/);
+  await context.refreshMarkets();
+  assert.equal(vm.runInContext('sources.Hyperliquid.records.length', context), 2, 'repeated partial scans do not duplicate records');
+  vm.runInContext(`loadHyperliquid = async () => ({records: [
+    {symbol: 'BTC', coin: 'BTC', price: 101, count: 80, end: windowEnd()},
+    {symbol: 'ETH', coin: 'ETH', price: 11, count: 60, end: windowEnd()}
+  ], total: 2, candidateSymbols: ['BTC', 'ETH']})`, context);
+  await context.refreshMarkets();
+  assert.equal(vm.runInContext("sources.Hyperliquid.records.find(r => r.symbol === 'BTC').count", context), 80);
+  assert.equal(vm.runInContext('sources.Hyperliquid.records.length', context), 2);
 });
 
 test('session scan starts without a hover and pauses in hidden tabs', async () => {
@@ -290,7 +340,7 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   const whaleRow = section.children.find(child => child.className === 'whale-row');
   const link = whaleRow.children[0].children[1];
   assert.equal(link.textContent, '0x111111...11111');
-  assert.equal(link.href, 'https://hyperdash.com/address/0x1111111111111111111111111111111111111111');
+  assert.equal(link.href, 'https://hyperdash.com/address/0x1111111111111111111111111111111111111111?ref=cr2140');
   assert.equal(link.attributes['aria-label'], '0x111111...11111 · Hyperdash wallet profile');
   const copy = whaleRow.children[2].children[1];
   assert.equal(whaleRow.children[2].className, 'whale-details');
@@ -311,7 +361,7 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   context.ClipboardItem = class { constructor(data) { this.data = data; } };
   context.navigator.clipboard.write = async items => { rich = items[0].data; };
   await copy.handlers.click();
-  assert.match(await rich['text/html'].text(), /Leaderboard standout <a href="https:\/\/hyperdash.com\/address\/0x1111111111111111111111111111111111111111">0x111111\.\.\.11111<\/a>/);
+  assert.match(await rich['text/html'].text(), /Leaderboard standout <a href="https:\/\/hyperdash.com\/address\/0x1111111111111111111111111111111111111111\?ref=cr2140">0x111111\.\.\.11111<\/a>/);
   assert.doesNotMatch(await rich['text/html'].text(), /arkm\.com/);
   assert.equal(await rich['text/plain'].text(), copied);
   vm.runInContext(`levelCard.whales.accounts[0].week = 10; drawKeyLevelCard()`, context);
@@ -941,7 +991,7 @@ test('liquidations follow the current top tickers including restored rows and vo
   context.onTopLiquidationAssets([]);
   assert.equal(elements.get('#liq-volatility').textContent, 'WAITING FOR TOP TICKERS');
   context.addLiquidation({ ...cached, symbol: 'BTCUSDT', coin: 'BTC' });
-  assert.equal(vm.runInContext('liqState.rows.length', context), 0);
+  assert.equal(vm.runInContext('liqState.rows.length', context), 1, 'cached rows survive while rankings are unavailable');
   context.onTopLiquidationAssets(['ETH']);
   assert.equal(vm.runInContext('liqState.rows[0].coin', context), 'ETH', 'matching cached events appear once rankings load');
   context.onTopLiquidationAssets(['BTC']);
@@ -949,11 +999,17 @@ test('liquidations follow the current top tickers including restored rows and vo
   assert.match(elements.get('#liquidation-list').children[0].textContent, /No top-ticker/);
   for (let i = 0; i < 4; i++) context.addLiquidation({ ...cached, symbol: 'BTCUSDT', coin: 'BTC', time: now - i });
   context.addLiquidation(cached);
-  assert.equal(vm.runInContext('liqState.rows.length', context), 4, 'off-list events are ignored');
+  assert.equal(vm.runInContext('liqState.rows.length', context), 5, 'off-list incoming events are ignored but earlier rows are retained');
+  assert.ok(JSON.parse(storage.get('wickbreaker-liquidations-v1')).some(row => row.coin === 'ETH'), 'persisting new events keeps cached former top tickers');
   assert.equal(elements.get('#liq-volatility').textContent, 'HIGH VOLATILITY ON $BTC');
+  context.addLiquidation({ ...cached, symbol: 'BTCUSDT', coin: 'BTC', imminent: true, user: '0x1', distance: 0.1, liquidationPrice: 2499 });
   context.onTopLiquidationAssets(['ETH']);
   assert.equal(elements.get('#liq-volatility').textContent, 'LOW VOLATILITY', 'old ticker cannot influence volatility');
-  assert.equal(vm.runInContext('liqState.rows.some(row => row.coin === "BTC")', context), false);
+  assert.equal(vm.runInContext('liqState.rows.some(row => row.coin === "BTC")', context), true, 'rows survive a ticker leaving the ranking');
+  assert.equal(vm.runInContext('liqState.rows.some(row => row.imminent)', context), false, 'imminent estimates are discarded when a ticker leaves');
+  context.onTopLiquidationAssets(['BTC']);
+  assert.equal(elements.get('#liquidation-list').children.length, 4, 'recent rows reappear when a ticker returns');
+  context.onTopLiquidationAssets(['ETH']);
   context.addLiquidation({ ...cached, time: now + 1 });
   assert.equal(vm.runInContext('liqState.rows[0].coin', context), 'ETH');
   context.onTopLiquidationAssets([]);

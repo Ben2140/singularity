@@ -6,7 +6,7 @@ const MINUTE_MS = 60 * 1000;
 const WINDOW_MINUTES = 15;
 const SCAN_LIMIT = 50;
 const DISPLAY_LIMIT = 10;
-const REFRESH_MS = 60000;
+const REFRESH_MS = 2 * MINUTE_MS;
 const KEY_LEVEL_CARD_IDLE_MS = 10000;
 const $ = selector => document.querySelector(selector);
 const sources = {
@@ -106,7 +106,7 @@ async function loadHyperliquid(end) {
     const count = sumCandles(candles, end, item => item.t, item => item.n);
     return count === null ? null : { ...market, count, end };
   });
-  return { records, total: candidates.length, discoveryPartial };
+  return { records, total: candidates.length, discoveryPartial, candidateSymbols: candidates.map(item => item.symbol) };
 }
 async function loadBinance(end) {
   const [info, tickers] = await Promise.all([
@@ -129,7 +129,7 @@ async function loadBinance(end) {
     const count = sumCandles(candles, end, item => item?.[0], item => item?.[8]);
     return count === null ? null : { ...market, count, end };
   });
-  return { records, total: candidates.length };
+  return { records, total: candidates.length, candidateSymbols: candidates.map(item => item.symbol) };
 }
 function flash(cell, direction) {
   cell.classList.remove('flash-up', 'flash-down');
@@ -165,7 +165,6 @@ function renderMarkets() {
   const combined = new Map();
   for (const [source, state] of Object.entries(sources)) {
     for (const record of state.records) {
-      if (Date.now() - record.end > 6 * MINUTE_MS) continue;
       const coin = assetLabel(record.coin);
       const item = combined.get(coin) || { coin, count: 0 };
       item.count += record.count;
@@ -196,13 +195,17 @@ function renderMarkets() {
   $('#market-loading').hidden = all.length > 0;
   $('#market-loading').textContent = refreshing ? 'Loading exchange candles…' : 'No current candle counts available. Retrying…';
   const details = Object.entries(sources).map(([name, value]) => `${name}: ${value.status}${value.total ? ` ${value.scanned}/${value.total} scanned` : ''}`).join(' · ');
-  $('#market-status').textContent = `${details}. Counts cover available sampled markets only; missing exchanges are not included.`;
+  const ends = Object.values(sources).flatMap(state => state.records.map(record => record.end)).filter(Number.isFinite);
+  const oldest = ends.length ? Math.min(...ends) : null;
+  const stale = oldest !== null && Date.now() - oldest > 6 * MINUTE_MS;
   const ready = all.length > 0;
   const complete = Object.values(sources).every(state => state.status === 'OK'
     && state.records.every(record => Date.now() - record.end <= 6 * MINUTE_MS));
-  $('#connection-state').textContent = ready ? complete ? 'DATA AVAILABLE' : 'PARTIAL DATA' : refreshing ? 'LOADING' : 'UNAVAILABLE';
-  $('#connection-state').title = ready && !complete ? 'Rankings cover only available sampled markets; exchange data is incomplete or stale.' : '';
-  $('#market-live-dot').classList.toggle('live', ready);
+  $('#market-status').textContent = `${details}. Rankings may include older 15-minute windows when scans are incomplete.${oldest !== null ? ` Oldest window ended ${new Date(oldest).toISOString()}.` : ''}`;
+  $('#market-status').hidden = !ready || complete;
+  $('#connection-state').textContent = ready ? stale ? 'STALE RANKINGS' : complete ? 'DATA AVAILABLE' : 'PARTIAL DATA' : refreshing ? 'LOADING' : 'UNAVAILABLE';
+  $('#connection-state').title = ready && !complete ? 'Rankings may include older 15-minute windows when exchange scans are incomplete.' : '';
+  $('#market-live-dot').classList.toggle('live', ready && !stale);
 }
 async function refreshMarkets() {
   if (refreshing) return;
@@ -212,14 +215,21 @@ async function refreshMarkets() {
   const updates = await Promise.all(Object.entries({ Hyperliquid: loadHyperliquid, Binance: loadBinance }).map(async ([name, load]) => {
     let state;
     try {
-      const { records, total, discoveryPartial } = await load(end);
+      const { records, total, discoveryPartial, candidateSymbols } = await load(end);
       state = { records, total, scanned: records.length, status: records.length ? records.length === total && !discoveryPartial ? 'OK' : 'PARTIAL' : 'UNAVAILABLE' };
+      if (state.status !== 'OK') {
+        const fresh = new Set(records.map(record => record.symbol));
+        const candidates = Array.isArray(candidateSymbols) && !discoveryPartial ? new Set(candidateSymbols) : null;
+        const retained = sources[name].records.filter(record => !fresh.has(record.symbol) && (!candidates || candidates.has(record.symbol)));
+        state.records = [...records, ...retained];
+        if (!records.length && retained.length) state.status = 'STALE';
+      }
     } catch (error) {
       console.warn(`${name} market data unavailable`, error);
-      state = { records: [], total: 0, scanned: 0, status: 'UNAVAILABLE' };
+      state = sources[name].records.length ? { ...sources[name], scanned: 0, status: 'STALE' }
+        : { records: [], total: 0, scanned: 0, status: 'UNAVAILABLE' };
     }
-    // Keep the previous rows on screen until fresh data arrives instead of blanking the table.
-    return [name, state.records.length || !sources[name].records.length ? state : { ...sources[name], status: 'STALE' }];
+    return [name, state];
   }));
   for (const [name, state] of updates) sources[name] = state;
   refreshing = false;
