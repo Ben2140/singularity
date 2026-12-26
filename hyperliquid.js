@@ -339,14 +339,14 @@ function positionKeyLevelCard() {
   card.style.top = `${Math.max(8, below ? rect.bottom - 1 : rect.top - height + 1)}px`;
 }
 function appendTraderHighlights(target, text) {
-  const pattern = /-?\$[\d,.]+[MK]?(?: in unrealized (?:profit|loss))?|\$[a-z][a-z0-9:_-]*|\b(?:long|short)\b|\b\d+(?:\.\d+)?x\b|\b(?:less than )?\d+(?:\.\d+)?%/gi;
+  const pattern = /(?:Risk flag|Tight estimated liquidation buffer|Scale matters|The other window is green too|A useful counterpoint)|-?\$[\d,.]+[MK]?(?: in unrealized (?:profit|loss))?|\$[a-z][a-z0-9:_-]*|\b(?:long|short)\b|\b\d+(?:\.\d+)?x\b|\b(?:less than )?\d+(?:\.\d+)?%/gi;
   let end = 0;
   for (const match of text.matchAll(pattern)) {
     target.append(text.slice(end, match.index));
     const highlight = document.createElement('span');
     const value = match[0];
-    highlight.className = /loss|^-\$|\bshort\b/i.test(value) ? 'trader-negative'
-      : /profit|\blong\b/i.test(value) ? 'trader-positive' : 'trader-highlight';
+    highlight.className = /loss|risk flag|tight estimated liquidation buffer|^-\$|\bshort\b/i.test(value) ? 'trader-negative'
+      : /profit|\blong\b|other window is green/i.test(value) ? 'trader-positive' : 'trader-highlight';
     highlight.textContent = value;
     target.append(highlight);
     end = match.index + value.length;
@@ -357,9 +357,8 @@ function drawKeyLevelCard() {
   const item = latestItems.get(levelCard.coin);
   if (!item) { hideKeyLevelCard(); return; }
   const current = item.record.price;
-  const levels = extendKeyLevels(levelCard.levels, current);
+  const levels = groupKeyLevels(extendKeyLevels(levelCard.levels, current));
   const nearest = levels.reduce((best, level) => (!best || Math.abs(level.value - current) < Math.abs(best.value - current) ? level : best), null);
-  levels.sort((a, b) => b.value - a.value);
   const title = document.createElement('p');
   title.className = 'kl-title';
   title.textContent = `${item.coin} KEY LEVELS · UTC`;
@@ -368,10 +367,10 @@ function drawKeyLevelCard() {
   now.textContent = `Price ${klPrice(current)}`;
   const body = levels.length ? levels.map(level => {
     const row = document.createElement('p');
-    row.className = `kl-row kl-${level.kind.toLowerCase()}${level.scope === 'Weekly' || level.scope === 'Weekend' ? ' kl-period' : ''}${level === nearest ? ' nearest' : ''}`;
-    const name = document.createElement('span'), value = document.createElement('b'), away = document.createElement('i');
-    name.textContent = `${level.isNew ? 'New ' : ''}${level.scope} ${level.kind}`;
-    value.textContent = klPrice(level.value);
+    row.className = `kl-row kl-${level.kind.toLowerCase()}${level.levels.some(item => item.scope === 'Weekly' || item.scope === 'Weekend') ? ' kl-period' : ''}${level === nearest ? ' nearest' : ''}`;
+    const name = document.createElement('b'), value = document.createElement('b'), away = document.createElement('i');
+    name.textContent = level.label;
+    value.textContent = [...new Set(level.levels.map(item => klPrice(item.value)))].join(' / ');
     const distance = (level.value / current - 1) * 100;
     away.textContent = `${distance > 0 ? '+' : ''}${distance.toFixed(2)}%`;
     row.append(name, value, away);
@@ -395,7 +394,7 @@ function drawKeyLevelCard() {
       link.title = `${whale.address} · Hyperdash wallet profile`;
       link.setAttribute('aria-label', `${parts.address} · Hyperdash wallet profile`);
       link.textContent = parts.address;
-      heading.append('Smart trader ', link);
+      heading.append(`${parts.storyLead} `, link);
       appendTraderHighlights(heading, parts.performance);
       const text = document.createElement('p');
       appendTraderHighlights(text, parts.positionText);
@@ -412,7 +411,7 @@ function drawKeyLevelCard() {
       copy.addEventListener('click', async () => {
         try {
           if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-            const html = `<p>Smart trader <a href="${escapeHTML(parts.profileUrl)}">${escapeHTML(parts.address)}</a>${escapeHTML(parts.performance)}</p>`
+            const html = `<p>${escapeHTML(parts.storyLead)} <a href="${escapeHTML(parts.profileUrl)}">${escapeHTML(parts.address)}</a>${escapeHTML(parts.performance)}</p>`
               + [parts.positionText, parts.details].filter(Boolean)
                 .map(part => `<p>${escapeHTML(part).replace(/\n/g, '<br>')}</p>`).join('');
             await navigator.clipboard.write([new ClipboardItem({

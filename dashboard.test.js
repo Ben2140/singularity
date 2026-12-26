@@ -10,12 +10,12 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=26"/);
-  assert.match(html, /src="key-levels\.js\?v=4"/);
-  assert.match(html, /src="whales\.js\?v=11"/);
+  assert.match(html, /src="hyperliquid\.js\?v=28"/);
+  assert.match(html, /src="key-levels\.js\?v=6"/);
+  assert.match(html, /src="whales\.js\?v=12"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=21"/);
-  assert.match(html, /src="liquidations\.js\?v=16"/);
+  assert.match(html, /src="feeds\.js\?v=22"/);
+  assert.match(html, /src="liquidations\.js\?v=17"/);
   assert.match(html, /<span id="market-session"[^>]*><\/span><span id="liq-volatility">/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
@@ -274,10 +274,10 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
     drawKeyLevelCard()`, context);
   const card = vm.runInContext('levelCard.element', context);
   assert.ok(card.children.some(child => child.className === 'kl-row kl-high'));
-  assert.ok(card.children.some(child => child.className === 'kl-row kl-low kl-period'));
-  assert.ok(card.children.some(child => child.className === 'kl-row kl-open nearest'));
+  assert.ok(card.children.some(child => child.className === 'kl-row kl-low kl-period nearest'));
+  assert.ok(card.children.some(child => child.className === 'kl-row kl-open kl-period'));
   assert.deepEqual(card.children.filter(child => child.className?.startsWith('kl-row')).map(child => child.children[0].textContent),
-    ['Daily High', 'Daily Open', 'New Weekly Low', 'Weekend Open']);
+    ['Daily High', 'New Weekly Low', 'Daily/Weekend Open']);
   assert.equal(card.children.some(child => child.className === 'whale-section'), false, 'unavailable data is hidden');
   vm.runInContext(`levelCard.whales = {time: Date.now(), session: {name: 'US'}, partial: true, accounts: [{address: '0x1111111111111111111111111111111111111111', day: 1, week: 0,
     positions: [{coin: 'ETH', size: 2, value: 100, pnl: 10, entry: 20, liquidation: 10}]}]}; drawKeyLevelCard()`, context);
@@ -302,8 +302,8 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-highlight' && child.textContent === '$BTC'));
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
-  assert.match(copied, /^Smart trader 0x111111\.\.\.11111/);
-  assert.match(copied, /US session snapshot/);
+  assert.match(copied, /^Leaderboard standout 0x111111\.\.\.11111/);
+  assert.match(copied, /US session snapshot|Position snapshot \(US session\)/);
   assert.doesNotMatch(copied, /arkm\.com|Hyperdash referral:|Leaderboard checked:/);
   assert.equal(copy.attributes['aria-label'], 'Story copied');
   let rich;
@@ -311,7 +311,7 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   context.ClipboardItem = class { constructor(data) { this.data = data; } };
   context.navigator.clipboard.write = async items => { rich = items[0].data; };
   await copy.handlers.click();
-  assert.match(await rich['text/html'].text(), /Smart trader <a href="https:\/\/hyperdash.com\/address\/0x1111111111111111111111111111111111111111">0x111111\.\.\.11111<\/a>/);
+  assert.match(await rich['text/html'].text(), /Leaderboard standout <a href="https:\/\/hyperdash.com\/address\/0x1111111111111111111111111111111111111111">0x111111\.\.\.11111<\/a>/);
   assert.doesNotMatch(await rich['text/html'].text(), /arkm\.com/);
   assert.equal(await rich['text/plain'].text(), copied);
   vm.runInContext(`levelCard.whales.accounts[0].week = 10; drawKeyLevelCard()`, context);
@@ -330,7 +330,7 @@ test('breaking headlines allow a third line without expanding market headlines',
   assert.match(css, /\.news-panel \.headline h3\{[^}]*-webkit-line-clamp:2/);
   assert.match(css, /#breaking-list \.headline h3\{-webkit-line-clamp:3\}/);
   assert.match(css, /\.breaking-list\{[^}]*max-height:none;overflow:visible/);
-  assert.match(css, /\.breaking-source\{display:flex;justify-content:flex-end/);
+  assert.match(css, /\.headline-source\{display:flex;justify-content:flex-end/);
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
@@ -398,7 +398,7 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.equal(element('#news-count').textContent, '01');
 });
 
-test('news places a safe source link inline with the headline', () => {
+test('news places a safe source link below each headline', () => {
   function node(tagName) {
     return {
       tagName, children: [], textContent: '',
@@ -414,23 +414,23 @@ test('news places a safe source link inline with the headline', () => {
   vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
   const makeNewsItem = vm.runInContext('makeNewsItem', context);
   const article = makeNewsItem({ title: 'Crypto rules coming - CoinDesk', link: 'https://news.google.com/story' });
-  const title = article.children[1], source = title.children[1];
-  assert.equal(article.children.length, 2, 'no separate source or read-story row');
+  const title = article.children[1], sourceRow = article.children[2], source = sourceRow.children[0];
+  assert.equal(article.children.length, 3, 'source is placed below the headline');
   assert.equal(title.textContent, 'Crypto rules coming');
-  assert.equal(title.children[0], ' ');
+  assert.equal(sourceRow.className, 'headline-source');
   assert.equal(source.tagName, 'a');
   assert.equal(source.textContent, 'CoinDesk');
   assert.equal(source.href, 'https://news.google.com/story');
   assert.equal(source.rel, 'noopener noreferrer');
   const unsafe = makeNewsItem({ title: 'Crypto rules coming', link: 'https://example.com/story' }, { source: 'CoinDesk' });
-  assert.equal(unsafe.children[1].children[1].tagName, 'span', 'untrusted links are not clickable');
-  assert.equal(unsafe.children[1].children[1].textContent, 'CoinDesk');
+  assert.equal(unsafe.children[2].children[0].tagName, 'span', 'untrusted links are not clickable');
+  assert.equal(unsafe.children[2].children[0].textContent, 'CoinDesk');
   const noSource = makeNewsItem({ title: 'Crypto rules coming' });
-  assert.equal(noSource.children[1].children[1].textContent, 'Financial media');
+  assert.equal(noSource.children[2].children[0].textContent, 'Financial media');
   const breaking = makeNewsItem({ title: 'Crypto rules coming - Reuters', link: 'https://news.google.com/story' },
     { breaking: true, source: 'Google News', hosts: ['news.google.com'] });
   assert.equal(breaking.children[1].textContent, 'Crypto rules coming');
-  assert.equal(breaking.children[2].className, 'breaking-source');
+  assert.equal(breaking.children[2].className, 'headline-source');
   assert.equal(breaking.children[2].children[0].textContent, 'Reuters');
   assert.equal(breaking.children[2].children[0].href, 'https://news.google.com/story');
 });
@@ -870,6 +870,43 @@ function liquidationContext(extra = {}) {
   return context;
 }
 
+test('mobile liquidation panel refreshes and resumes stale feeds when scrolled into view', () => {
+  const elements = new Map(), panel = {}, observer = {};
+  const node = () => ({ textContent: '', children: [], classList: { toggle() {} }, append() {}, replaceChildren() {}, setAttribute() {}, addEventListener() {} });
+  let visibility = 'visible', reconnects = 0, renders = 0;
+  const context = liquidationContext({
+    document: {
+      get visibilityState() { return visibility; },
+      addEventListener() {},
+      querySelector(selector) {
+        if (selector === '.liquidation-panel') return panel;
+        if (!elements.has(selector)) elements.set(selector, node());
+        return elements.get(selector);
+      },
+      querySelectorAll: () => [],
+      createElement: node
+    },
+    IntersectionObserver: class {
+      constructor(callback) { observer.callback = callback; }
+      observe(target) { observer.target = target; }
+    }
+  });
+  assert.equal(observer.target, panel);
+  vm.runInContext(`liqReconnectors.push({expectsTraffic: true, silentMs: () => 30000, reconnect: () => reconnectCount++})`, context);
+  context.reconnectCount = 0;
+  context.liqRender = () => { renders++; };
+  observer.callback([{ isIntersecting: true }]);
+  assert.equal(context.reconnectCount, 1, 'stale sockets reconnect when panel becomes visible');
+  assert.equal(renders, 1, 'visible panel forces a fresh render');
+  observer.callback([{ isIntersecting: false }]);
+  visibility = 'hidden';
+  observer.callback([{ isIntersecting: true }]);
+  assert.equal(context.reconnectCount, 1, 'hidden tabs do not reconnect');
+  visibility = 'visible';
+  observer.callback([{ isIntersecting: true }]);
+  assert.equal(context.reconnectCount, 2, 'scrolling back to the panel resumes feeds again');
+});
+
 test('liquidation rate labels a single hot ticker, the whole market, or low volatility', () => {
   const context = liquidationContext();
   const now = Date.now();
@@ -1098,7 +1135,7 @@ test('liquidation alerts name the key level they hit, without cents', async () =
 });
 
 test('key levels cluster levels sharing a price and ignore distant ones', () => {
-  const { computeKeyLevels, extendKeyLevels, matchKeyLevels } = require('./key-levels.js');
+  const { computeKeyLevels, extendKeyLevels, matchKeyLevels, groupKeyLevels } = require('./key-levels.js');
   const day = 86400000, wednesday = Date.UTC(2026, 0, 7), monday = wednesday - 2 * day;
   const levels = computeKeyLevels([
     { t: monday, o: 100, h: 110, l: 95 }, { t: monday + day, o: 102, h: 108, l: 99 }, { t: wednesday, o: 101, h: 105, l: 95 }
@@ -1113,7 +1150,31 @@ test('key levels cluster levels sharing a price and ignore distant ones', () => 
   assert.equal(matchKeyLevels(100, [{ scope: 'Daily', kind: 'High', value: 100, isNew: true }, { scope: 'Weekly', kind: 'High', value: 100 }]).text,
     'Key Levels: New Daily High / Weekly High at $100');
   assert.equal(matchKeyLevels(106, extendKeyLevels(levels, 106)).text, 'Key Level: New Daily High at $106');
+  assert.equal(matchKeyLevels(100, [{ scope: 'Daily', kind: 'High', value: 100 }]).text, 'Key Level: Daily High at $100');
+  const closeHighs = [
+    { scope: 'Daily', kind: 'High', value: 100, isNew: true },
+    { scope: 'Weekly', kind: 'High', value: 100.05, isNew: true },
+    { scope: 'Weekend', kind: 'High', value: 99.95, isNew: true }
+  ];
+  assert.equal(matchKeyLevels(100, closeHighs).text, 'Key Levels: New Daily/Weekly/Weekend High at $100');
+  const sunday = Date.UTC(2026, 0, 4, 12);
+  const extendedWeekend = extendKeyLevels([{ scope: 'Daily', kind: 'High', value: 100 }, { scope: 'Weekly', kind: 'High', value: 100 },
+    { scope: 'Weekend', kind: 'High', value: 100 }], 101, sunday);
+  assert.equal(matchKeyLevels(101, extendedWeekend).text, 'Key Levels: New Daily/Weekly/Weekend High at $101');
   assert.equal(extendKeyLevels(levels, 110).find((level) => level.scope === 'Weekly' && level.kind === 'High').isNew, undefined);
+  const grouped = groupKeyLevels([
+    { scope: 'Previous Day', kind: 'High', value: 100 },
+    { scope: 'Weekly', kind: 'High', value: 99.9 },
+    { scope: 'Daily', kind: 'High', value: 96 },
+    { scope: 'Daily', kind: 'Low', value: 95 },
+    { scope: 'Weekly', kind: 'Low', value: 94.9 }
+  ]);
+  assert.equal(grouped.find((group) => group.kind === 'High').label, 'Previous Day/Weekly High');
+  assert.equal(grouped.find((group) => group.kind === 'High').levels.length, 2);
+  assert.equal(grouped.find((group) => group.kind === 'Low').label, 'Daily/Weekly Low');
+  assert.ok(grouped[0].value >= grouped[1].value, 'grouped level rows are highest-first');
+  assert.equal(groupKeyLevels([{ scope: 'Daily', kind: 'High', value: 100, isNew: true }, { scope: 'Weekly', kind: 'High', value: 99.9 }])[0].label,
+    'New Daily / Weekly High');
 });
 
 test('promotion rotates to a different referral every 3-5 minutes', () => {

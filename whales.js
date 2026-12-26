@@ -164,9 +164,9 @@ function whaleStoryParts(whale, period, time, session) {
   const variant = (Math.floor(time / 3600000) + parseInt(whale.address.slice(-4), 16) + (period === 'week' ? 1 : 0)) % 3;
   const window = period === 'day' ? 'daily' : 'weekly';
   let performance = accountPnl ? [
-    ` recorded ${accountPnl} in ${window} account PnL on Hyperliquid.`,
-    ` stands out with ${accountPnl} in ${window} account PnL on Hyperliquid.`,
-    ` posted ${accountPnl} in ${window} Hyperliquid account PnL.`
+    ` leads this sampled ${window} leaderboard with ${accountPnl} in account-wide PnL.`,
+    ` is among this scan's ${window} standouts, posting ${accountPnl} in account-wide PnL.`,
+    ` put up ${accountPnl} in account-wide ${window} PnL, making this wallet a sampled leaderboard standout.`
   ][variant] : ' holds an open position on Hyperliquid.';
   const otherPeriod = period === 'day' ? 'week' : 'day';
   const otherPnl = whaleMoney(whale[otherPeriod]);
@@ -174,9 +174,9 @@ function whaleStoryParts(whale, period, time, session) {
     const otherWindow = otherPeriod === 'day' ? 'daily' : 'weekly';
     const sign = whale[otherPeriod] > 0 ? '+' : whale[otherPeriod] < 0 ? '-' : '';
     if (whale[otherPeriod] > 0 && whale[period] > 0) {
-      performance += ` Both windows are positive: ${otherWindow} account PnL was ${sign}${otherPnl}.`;
+      performance += ` The other window is green too: ${otherWindow} account PnL ${sign}${otherPnl}.`;
     } else if (whale[otherPeriod] < 0) {
-      performance += ` The ${otherWindow} window tells a different story, at ${sign}${otherPnl} account PnL.`;
+      performance += ` A useful counterpoint: ${otherWindow} account PnL is ${sign}${otherPnl}.`;
     } else {
       performance += ` Its ${otherWindow} account PnL was ${sign}${otherPnl}.`;
     }
@@ -186,11 +186,12 @@ function whaleStoryParts(whale, period, time, session) {
   const positionPnl = pnl ? position.pnl > 0 ? `, with ${pnl} in unrealized profit`
     : position.pnl < 0 ? `, with ${pnl} in unrealized loss` : ', with $0 unrealized PnL' : '';
   const side = position.size > 0 ? 'long' : 'short';
+  const snapshotSession = ['Asia', 'Europe', 'US'].includes(session) ? session : 'current';
   const snapshot = ['Asia', 'Europe', 'US'].includes(session) ? `${session} session snapshot` : 'snapshot';
   let positionText = [
-    `At the ${snapshot}, the wallet's ${leverage}${side} position was ${size} $${position.coin}${positionValue}${positionPnl}.`,
-    `In the ${snapshot}, the trader held ${size} $${position.coin}${positionValue} as a ${side}${leverage ? ` at ${leverage.trim()} leverage` : ''}${positionPnl}.`,
-    `At the ${snapshot} — position watch: ${size} $${position.coin}${positionValue} · ${leverage}${side}${positionPnl}.`
+    `${snapshot}: ${size} $${position.coin}${positionValue} on the ${leverage}${side} side${positionPnl}.`,
+    `${snapshot} catches a ${side} position of ${size} $${position.coin}${positionValue}${leverage ? ` at ${leverage.trim()} leverage` : ''}${positionPnl}.`,
+    `Position snapshot (${snapshotSession} session): ${leverage}${side} ${size} $${position.coin}${positionValue}${positionPnl}.`
   ][variant];
   const share = position.value > 0 && Number.isFinite(position.pnl) ? Math.abs(position.pnl) / position.value * 100 : null;
   if (Number.isFinite(share) && position.pnl !== 0) {
@@ -200,17 +201,38 @@ function whaleStoryParts(whale, period, time, session) {
     positionText += ` ${context}: ${formattedShare}% of position value, not account return.`;
   }
   if (position.leverage >= 10) {
-    positionText += ' High leverage magnifies gains and losses relative to margin.';
+    positionText += ` Risk flag: ${position.leverage}x leverage magnifies gains and losses against margin.`;
   } else if (position.value >= 1000000) {
-    positionText += ` The ${value} notional makes this a large open position, not a realized trade.`;
+    positionText += ` Scale matters: ${value} notional is open exposure, not a realized trade.`;
   }
+  if (position.entry > 0 && position.liquidation > 0) {
+    const bufferPct = position.size > 0 && position.liquidation < position.entry
+      ? (position.entry - position.liquidation) / position.entry * 100
+      : position.size < 0 && position.liquidation > position.entry
+        ? (position.liquidation - position.entry) / position.entry * 100 : null;
+    if (Number.isFinite(bufferPct)) {
+      const buffer = bufferPct < 0.01 ? 'less than 0.01' : bufferPct.toLocaleString('en-US', { maximumFractionDigits: 2 });
+      positionText += bufferPct <= 5
+        ? ` Tight estimated liquidation buffer: ${buffer}% from entry.`
+        : ` Estimated liquidation sits ${buffer}% from entry.`;
+    }
+  }
+  const liquidationBuffer = position.entry > 0 && position.liquidation > 0
+    ? position.size > 0 && position.liquidation < position.entry
+      ? (position.entry - position.liquidation) / position.entry * 100
+      : position.size < 0 && position.liquidation > position.entry
+        ? (position.liquidation - position.entry) / position.entry * 100 : null
+    : null;
+  const storyLead = position.leverage >= 10 || Number.isFinite(liquidationBuffer) && liquidationBuffer <= 5 ? 'Risk watch'
+    : position.pnl < 0 ? 'Open-position caution'
+      : whale.day > 0 && whale.week > 0 ? 'Two-window standout' : 'Leaderboard standout';
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
   const profileUrl = `https://hyperdash.com/address/${whale.address}`;
-  return { address, performance, positionText, details, profileUrl };
+  return { address, storyLead, performance, positionText, details, profileUrl };
 }
 function whaleStory(whale, period, time, session) {
-  const { address, performance, positionText, details } = whaleStoryParts(whale, period, time, session);
-  return [`Smart trader ${address}${performance}`, positionText, details].filter(Boolean).join('\n\n');
+  const { address, storyLead, performance, positionText, details } = whaleStoryParts(whale, period, time, session);
+  return [`${storyLead} ${address}${performance}`, positionText, details].filter(Boolean).join('\n\n');
 }
 
 if (typeof module !== 'undefined') module.exports = { whaleSession, whaleCandidates, findWhale, findWhaleStories, whaleStoryParts, whaleStory, loadWhales };

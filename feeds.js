@@ -171,15 +171,10 @@ function makeNewsItem(item, options = {}) {
     source.target = '_blank';
     source.rel = 'noopener noreferrer';
   }
-  if (options.breaking) {
-    const sourceRow = document.createElement('div');
-    sourceRow.className = 'breaking-source';
-    sourceRow.append(source);
-    article.append(meta, title, sourceRow);
-  } else {
-    title.append(' ', source);
-    article.append(meta, title);
-  }
+  const sourceRow = document.createElement('div');
+  sourceRow.className = 'headline-source';
+  sourceRow.append(source);
+  article.append(meta, title, sourceRow);
   return article;
 }
 function showNewsMessage(list, text) {
