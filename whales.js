@@ -205,9 +205,8 @@ function whaleStoryParts(whale, period, time, session) {
     positionText += ` The ${value} notional makes this a large open position, not a realized trade.`;
   }
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
-  const referralUrl = 'https://hyperdash.com/join/benanh';
   const profileUrl = `https://hyperdash.com/address/${whale.address}`;
-  return { address, performance, positionText, details, profileUrl, referralUrl };
+  return { address, performance, positionText, details, profileUrl };
 }
 function whaleStory(whale, period, time, session) {
   const { address, performance, positionText, details } = whaleStoryParts(whale, period, time, session);

@@ -171,8 +171,15 @@ function makeNewsItem(item, options = {}) {
     source.target = '_blank';
     source.rel = 'noopener noreferrer';
   }
-  title.append(' ', source);
-  article.append(meta, title);
+  if (options.breaking) {
+    const sourceRow = document.createElement('div');
+    sourceRow.className = 'breaking-source';
+    sourceRow.append(source);
+    article.append(meta, title, sourceRow);
+  } else {
+    title.append(' ', source);
+    article.append(meta, title);
+  }
   return article;
 }
 function showNewsMessage(list, text) {

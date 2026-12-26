@@ -7,6 +7,7 @@ const WINDOW_MINUTES = 15;
 const SCAN_LIMIT = 50;
 const DISPLAY_LIMIT = 10;
 const REFRESH_MS = 60000;
+const KEY_LEVEL_CARD_IDLE_MS = 10000;
 const $ = selector => document.querySelector(selector);
 const sources = {
   Hyperliquid: { records: [], status: 'WAITING', scanned: 0, total: 0 },
@@ -16,6 +17,7 @@ let refreshing = false;
 let topKey = '';
 let currentMarketTopAssets = [];
 let latestItems = new Map();
+let keyLevelCardIdleTimer = null;
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -299,22 +301,38 @@ function cardElement() {
     levelCard.element.setAttribute('role', 'region');
     levelCard.element.setAttribute('aria-label', 'Market details');
     levelCard.element.hidden = true;
-    levelCard.element.addEventListener('mouseleave', event => {
-      if (!levelCard.pinned && !levelCard.row?.contains(event.relatedTarget)) hideKeyLevelCard();
-    });
+    for (const eventName of ['pointermove', 'pointerdown', 'keydown', 'focusin', 'click']) {
+      levelCard.element.addEventListener(eventName, resetKeyLevelCardIdleTimer);
+    }
     document.body.append(levelCard.element);
   }
   return levelCard.element;
 }
 function hideKeyLevelCard() {
+  clearTimeout(keyLevelCardIdleTimer);
+  keyLevelCardIdleTimer = null;
   levelCard.coin = null;
   levelCard.pinned = false;
   levelCard.request++;
   if (levelCard.element) levelCard.element.hidden = true;
 }
+function resetKeyLevelCardIdleTimer() {
+  clearTimeout(keyLevelCardIdleTimer);
+  if (!levelCard.coin) return;
+  keyLevelCardIdleTimer = setTimeout(hideKeyLevelCard, KEY_LEVEL_CARD_IDLE_MS);
+}
 function positionKeyLevelCard() {
   const card = cardElement(), rect = levelCard.row.getBoundingClientRect();
   const width = card.offsetWidth, height = card.offsetHeight;
+  const liquidationPanel = document.querySelector('.liquidation-panel');
+  if (window.innerWidth > 1100 && liquidationPanel) {
+    const panel = liquidationPanel.getBoundingClientRect();
+    const left = Math.max(panel.left + 12, Math.min(panel.right - width - 12, window.innerWidth - width - 8));
+    const top = Math.max(panel.top + 16, Math.min(rect.top, panel.bottom - height - 16, window.innerHeight - height - 8));
+    card.style.left = `${left}px`;
+    card.style.top = `${top}px`;
+    return;
+  }
   const left = Math.max(8, Math.min(rect.left + 12, window.innerWidth - width - 8));
   const below = rect.bottom + height <= window.innerHeight;
   card.style.left = `${left}px`;
@@ -414,22 +432,10 @@ function drawKeyLevelCard() {
           copy.setAttribute('aria-label', 'Copy unavailable; select story text');
         }
       });
-      const actions = document.createElement('div');
-      actions.className = 'whale-actions';
-      const referral = document.createElement('a');
-      referral.href = parts.referralUrl;
-      referral.target = '_blank';
-      referral.rel = 'noopener noreferrer';
-      referral.textContent = 'Join Hyperdash · referral ↗';
       detailRow.append(details, copy);
-      actions.append(referral);
-      row.append(heading, text, detailRow, actions);
+      row.append(heading, text, detailRow);
       whales.append(row);
     }
-    const note = document.createElement('p');
-    note.className = 'kl-empty whale-note';
-    note.textContent = `Positions may have changed${levelCard.whales.partial ? ' · partial sample' : ''}.`;
-    whales.append(note);
     sections.push(whales);
   }
   cardElement().replaceChildren(title, now, ...body, ...sections);
@@ -443,9 +449,14 @@ function refreshKeyLevelCard() {
 async function showKeyLevelCard(row, pinned) {
   const coin = row?.dataset.coin, item = latestItems.get(coin);
   if (!item) return;
-  if (levelCard.coin === coin && !levelCard.element?.hidden) { levelCard.pinned ||= pinned; return; }
+  if (levelCard.coin === coin && !levelCard.element?.hidden) {
+    levelCard.pinned ||= pinned;
+    resetKeyLevelCardIdleTimer();
+    return;
+  }
   const request = ++levelCard.request;
   Object.assign(levelCard, { coin, pinned, row, levels: [], loading: true, whales: null });
+  resetKeyLevelCardIdleTimer();
   drawKeyLevelCard();
   loadKeyLevels(levelIds(item)).then(levels => {
     if (levelCard.request !== request) return;
@@ -477,7 +488,8 @@ async function refreshWhaleSession() {
 }
 const tickerRows = $('#ticker-rows');
 tickerRows.addEventListener('mouseover', event => { const row = event.target.closest?.('tr'); if (row && !levelCard.pinned) showKeyLevelCard(row, false); });
-tickerRows.addEventListener('mouseleave', event => { if (!levelCard.pinned && !levelCard.element?.contains(event.relatedTarget)) hideKeyLevelCard(); });
+tickerRows.addEventListener('pointermove', () => { if (levelCard.coin) resetKeyLevelCardIdleTimer(); });
+tickerRows.addEventListener('pointerdown', () => { if (levelCard.coin) resetKeyLevelCardIdleTimer(); });
 tickerRows.addEventListener('focusin', event => { const row = event.target.closest?.('tr'); if (row) showKeyLevelCard(row, true); });
 tickerRows.addEventListener('click', event => {
   const row = event.target.closest?.('tr');
