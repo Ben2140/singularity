@@ -341,6 +341,7 @@ function drawKeyLevelCard() {
   const current = item.record.price;
   const levels = extendKeyLevels(levelCard.levels, current);
   const nearest = levels.reduce((best, level) => (!best || Math.abs(level.value - current) < Math.abs(best.value - current) ? level : best), null);
+  levels.sort((a, b) => b.value - a.value);
   const title = document.createElement('p');
   title.className = 'kl-title';
   title.textContent = `${item.coin} KEY LEVELS · UTC`;
@@ -363,18 +364,11 @@ function drawKeyLevelCard() {
   if (matches.length) {
     const whales = document.createElement('div');
     whales.className = 'whale-section';
-    const whaleTitle = document.createElement('p');
-    whaleTitle.className = 'kl-title';
-    whaleTitle.textContent = 'SMART TRADERS';
-    const note = document.createElement('p');
-    note.className = 'kl-empty';
-    note.textContent = `${levelCard.whales.session?.name || 'Current'} session snapshot of leading accounts · positions may have changed${levelCard.whales.partial ? ' · some accounts unavailable' : ''}.`;
-    whales.append(whaleTitle, note);
     for (const { period, whale } of matches) {
       const row = document.createElement('div');
       row.className = 'whale-row';
-      const story = whaleStory(whale, period, whale.snapshotTime || levelCard.whales.time);
-      const parts = whaleStoryParts(whale, period, whale.snapshotTime || levelCard.whales.time);
+      const story = whaleStory(whale, period, whale.snapshotTime || levelCard.whales.time, levelCard.whales.session?.name);
+      const parts = whaleStoryParts(whale, period, whale.snapshotTime || levelCard.whales.time, levelCard.whales.session?.name);
       const heading = document.createElement('p');
       const link = document.createElement('a');
       link.href = parts.profileUrl;
@@ -386,7 +380,11 @@ function drawKeyLevelCard() {
       heading.append('Smart trader ', link);
       appendTraderHighlights(heading, parts.performance);
       const text = document.createElement('p');
-      appendTraderHighlights(text, [parts.positionText, parts.details].filter(Boolean).join('\n\n'));
+      appendTraderHighlights(text, parts.positionText);
+      const detailRow = document.createElement('div');
+      detailRow.className = 'whale-details';
+      const details = document.createElement('p');
+      appendTraderHighlights(details, parts.details);
       const copy = document.createElement('button');
       copy.type = 'button';
       copy.className = 'whale-copy';
@@ -396,7 +394,7 @@ function drawKeyLevelCard() {
       copy.addEventListener('click', async () => {
         try {
           if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-            const html = `<p>SMART TRADERS</p><p>Smart trader <a href="${escapeHTML(parts.profileUrl)}">${escapeHTML(parts.address)}</a>${escapeHTML(parts.performance)}</p>`
+            const html = `<p>Smart trader <a href="${escapeHTML(parts.profileUrl)}">${escapeHTML(parts.address)}</a>${escapeHTML(parts.performance)}</p>`
               + [parts.positionText, parts.details].filter(Boolean)
                 .map(part => `<p>${escapeHTML(part).replace(/\n/g, '<br>')}</p>`).join('');
             await navigator.clipboard.write([new ClipboardItem({
@@ -423,10 +421,15 @@ function drawKeyLevelCard() {
       referral.target = '_blank';
       referral.rel = 'noopener noreferrer';
       referral.textContent = 'Join Hyperdash · referral ↗';
-      actions.append(copy, referral);
-      row.append(heading, text, actions);
+      detailRow.append(details, copy);
+      actions.append(referral);
+      row.append(heading, text, detailRow, actions);
       whales.append(row);
     }
+    const note = document.createElement('p');
+    note.className = 'kl-empty whale-note';
+    note.textContent = `Positions may have changed${levelCard.whales.partial ? ' · partial sample' : ''}.`;
+    whales.append(note);
     sections.push(whales);
   }
   cardElement().replaceChildren(title, now, ...body, ...sections);

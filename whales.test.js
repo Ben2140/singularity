@@ -108,11 +108,11 @@ test('story wording rotates hourly while facts and links remain stable', () => {
     position: { coin: 'BTC', size: -4.6639, value: 217800, pnl: 238.32, entry: 46751, liquidation: 140940, leverage: 3 } };
   const start = Date.UTC(2026, 0, 1);
   for (const period of ['day', 'week']) {
-    const stories = [0, 1, 2].map(hour => whaleStory(trader, period, start + hour * 3600000, start));
+    const stories = [0, 1, 2].map(hour => whaleStory(trader, period, start + hour * 3600000));
+    assert.equal(new Set(stories.map(story => story.split('\n\n')[0])).size, 3);
     assert.equal(new Set(stories.map(story => story.split('\n\n')[1])).size, 3);
-    assert.equal(new Set(stories.map(story => story.split('\n\n')[2])).size, 3);
     stories.forEach(story => {
-      assert.match(story, /^SMART TRADERS\n\nSmart trader 0x000000\.\.\.00005/);
+      assert.match(story, /^Smart trader 0x000000\.\.\.00005/);
       assert.match(story, /account PnL/);
       assert.match(story, /4\.6639 (?:\$BTC|tokens) \(\$217\.8K\)/);
       assert.match(story, /short/);
@@ -122,8 +122,24 @@ test('story wording rotates hourly while facts and links remain stable', () => {
       assert.doesNotMatch(story, /arkm\.com|Hyperdash referral:|Leaderboard checked:|session snapshot:/);
       assert.doesNotMatch(story, /opened|closed|sold|deposited/);
     });
-    assert.equal(whaleStory(trader, period, start, start), stories[0], 'redraws keep the same text');
+    assert.equal(whaleStory(trader, period, start), stories[0], 'redraws keep the same text');
   }
+});
+
+test('session stories distinguish scan context and adapt to the actual position', () => {
+  const trader = { address: address(5), day: 10, week: 20,
+    position: { coin: 'HYPE', size: 3, value: 2000000, pnl: 100, leverage: 3 } };
+  for (const session of ['Asia', 'Europe', 'US']) {
+    const story = whaleStory(trader, 'day', 0, session);
+    assert.match(story, new RegExp(`${session} session snapshot`));
+    assert.match(story, /large open position, not a realized trade/);
+    assert.doesNotMatch(story, /session profit|opened during|consistent/i);
+  }
+  const leveraged = whaleStory({ ...trader, position: { ...trader.position, leverage: 10 } }, 'day', 0, 'US');
+  assert.match(leveraged, /High leverage magnifies gains and losses relative to margin/);
+  assert.doesNotMatch(leveraged, /large open position/);
+  const unknown = whaleStory(trader, 'day', 0, 'unknown');
+  assert.doesNotMatch(unknown, /unknown session/);
 });
 
 test('session boundaries use UTC and roll over at midnight', () => {

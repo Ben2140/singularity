@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=24"/);
+  assert.match(html, /src="hyperliquid\.js\?v=25"/);
   assert.match(html, /src="key-levels\.js\?v=4"/);
-  assert.match(html, /src="whales\.js\?v=10"/);
+  assert.match(html, /src="whales\.js\?v=11"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=20"/);
   assert.match(html, /src="liquidations\.js\?v=16"/);
@@ -209,35 +209,41 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   for (const file of ['./key-levels.js', './whales.js', './hyperliquid.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
   vm.runInContext(`latestItems.set('BTC', { coin: 'BTC', record: { price: 100 } });
     Object.assign(levelCard, { coin: 'BTC', row: { getBoundingClientRect: () => ({left: 0, top: 0, bottom: 20}) }, levels: [
-      {scope: 'Daily', kind: 'High', value: 110}, {scope: 'Weekly', kind: 'Low', value: 90},
-      {scope: 'Daily', kind: 'Open', value: 100}
+      {scope: 'Daily', kind: 'Open', value: 100}, {scope: 'Weekly', kind: 'Low', value: 105},
+      {scope: 'Daily', kind: 'High', value: 110}, {scope: 'Weekend', kind: 'Open', value: 100}
     ], loading: false, whales: null });
     drawKeyLevelCard()`, context);
   const card = vm.runInContext('levelCard.element', context);
   assert.ok(card.children.some(child => child.className === 'kl-row kl-high'));
   assert.ok(card.children.some(child => child.className === 'kl-row kl-low kl-period'));
   assert.ok(card.children.some(child => child.className === 'kl-row kl-open nearest'));
+  assert.deepEqual(card.children.filter(child => child.className?.startsWith('kl-row')).map(child => child.children[0].textContent),
+    ['Daily High', 'Daily Open', 'New Weekly Low', 'Weekend Open']);
   assert.equal(card.children.some(child => child.className === 'whale-section'), false, 'unavailable data is hidden');
-  vm.runInContext(`levelCard.whales = {time: Date.now(), accounts: [{address: '0x1111111111111111111111111111111111111111', day: 1, week: 0,
-    positions: [{coin: 'ETH', size: 2, value: 100, pnl: 10}]}]}; drawKeyLevelCard()`, context);
+  vm.runInContext(`levelCard.whales = {time: Date.now(), session: {name: 'US'}, partial: true, accounts: [{address: '0x1111111111111111111111111111111111111111', day: 1, week: 0,
+    positions: [{coin: 'ETH', size: 2, value: 100, pnl: 10, entry: 20, liquidation: 10}]}]}; drawKeyLevelCard()`, context);
   assert.equal(card.children.some(child => child.className === 'whale-section'), false, 'unmatched data is hidden');
   vm.runInContext(`levelCard.whales.accounts[0].positions[0].coin = 'BTC'; drawKeyLevelCard()`, context);
   const section = card.children.find(child => child.className === 'whale-section');
   assert.ok(section, 'matching whale is visible');
-  assert.equal(section.children[0].textContent, 'SMART TRADERS');
+  assert.equal(section.children.some(child => child.textContent === 'SMART TRADERS'), false);
+  assert.match(section.children.at(-1).textContent, /Positions may have changed · partial sample/);
   assert.equal(section.children.filter(child => child.className === 'whale-row').length, 1, 'only matching periods are shown');
   const whaleRow = section.children.find(child => child.className === 'whale-row');
   const link = whaleRow.children[0].children[1];
   assert.equal(link.textContent, '0x111111...11111');
   assert.equal(link.href, 'https://hyperdash.com/address/0x1111111111111111111111111111111111111111');
   assert.equal(link.attributes['aria-label'], '0x111111...11111 · Hyperdash wallet profile');
-  const copy = whaleRow.children[2].children[0];
-  assert.equal(whaleRow.children[2].children[1].href, 'https://hyperdash.com/join/benanh');
+  const copy = whaleRow.children[2].children[1];
+  assert.equal(whaleRow.children[2].className, 'whale-details');
+  assert.ok(whaleRow.children[2].children[0].children.some(child => child.textContent === '$20'));
+  assert.equal(whaleRow.children[3].children[0].href, 'https://hyperdash.com/join/benanh');
   assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-positive'));
   assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-highlight' && child.textContent === '$BTC'));
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
-  assert.match(copied, /^SMART TRADERS\n\nSmart trader 0x111111\.\.\.11111/);
+  assert.match(copied, /^Smart trader 0x111111\.\.\.11111/);
+  assert.match(copied, /US session snapshot/);
   assert.doesNotMatch(copied, /arkm\.com|Hyperdash referral:|Leaderboard checked:|session snapshot:/);
   assert.equal(copy.attributes['aria-label'], 'Story copied');
   let rich;
