@@ -68,14 +68,16 @@ test('stories use the other account window and position-specific context without
   const trader = { address: address(6), day: 500, week: 1200,
     position: { coin: 'BTC', size: 2, value: 1000, pnl: 100 } };
   const positive = whaleStory(trader, 'day', 0);
-  assert.match(positive, /weekly account PnL was \+\$1\.2K/);
-  assert.match(positive, /unrealized gain was 10% of position value, not account return/);
+  assert.match(positive, /Both windows are positive: weekly account PnL was \+\$1\.2K/);
+  assert.match(positive, /sizable unrealized gain: 10% of position value, not account return/);
   assert.doesNotMatch(positive, /consistent|session profit/i);
   const loss = whaleStory({ ...trader, week: -200, position: { ...trader.position, pnl: -25 } }, 'day', 0);
-  assert.match(loss, /weekly account PnL was -\$200/);
-  assert.match(loss, /unrealized loss was 2\.5% of position value/);
+  assert.match(loss, /weekly window tells a different story, at -\$200 account PnL/);
+  assert.match(loss, /position is underwater: 2\.5% of position value/);
   const missing = whaleStory({ ...trader, week: null, position: { ...trader.position, pnl: null } }, 'day', 0);
   assert.doesNotMatch(missing, /weekly account|of position value/);
+  const modest = whaleStory({ ...trader, position: { ...trader.position, pnl: 0.001 } }, 'day', 0);
+  assert.match(modest, /gain is small relative to its size: less than 0\.01%/);
 });
 
 test('whale stories describe losses, entry prices and missing values without inventing history', () => {
