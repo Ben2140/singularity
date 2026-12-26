@@ -152,7 +152,7 @@ function whalePrice(value) {
   if (!(value > 0)) return null;
   return `$${value.toLocaleString('en-US', value < 1 ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 2 })}`;
 }
-function whaleStoryParts(whale, period, time) {
+function whaleStoryParts(whale, period, time, session) {
   const position = whale.position;
   const size = Math.abs(position.size).toLocaleString('en-US', { maximumFractionDigits: 12 });
   const accountPnl = whaleMoney(whale[period]);
@@ -186,10 +186,11 @@ function whaleStoryParts(whale, period, time) {
   const positionPnl = pnl ? position.pnl > 0 ? `, with ${pnl} in unrealized profit`
     : position.pnl < 0 ? `, with ${pnl} in unrealized loss` : ', with $0 unrealized PnL' : '';
   const side = position.size > 0 ? 'long' : 'short';
+  const snapshot = ['Asia', 'Europe', 'US'].includes(session) ? `${session} session snapshot` : 'snapshot';
   let positionText = [
-    `At the snapshot, the wallet's ${leverage}${side} position was ${size} $${position.coin}${positionValue}${positionPnl}.`,
-    `In the snapshot, the trader held ${size} $${position.coin}${positionValue} as a ${side}${leverage ? ` at ${leverage.trim()} leverage` : ''}${positionPnl}.`,
-    `At the snapshot — position watch: ${size} $${position.coin}${positionValue} · ${leverage}${side}${positionPnl}.`
+    `At the ${snapshot}, the wallet's ${leverage}${side} position was ${size} $${position.coin}${positionValue}${positionPnl}.`,
+    `In the ${snapshot}, the trader held ${size} $${position.coin}${positionValue} as a ${side}${leverage ? ` at ${leverage.trim()} leverage` : ''}${positionPnl}.`,
+    `At the ${snapshot} — position watch: ${size} $${position.coin}${positionValue} · ${leverage}${side}${positionPnl}.`
   ][variant];
   const share = position.value > 0 && Number.isFinite(position.pnl) ? Math.abs(position.pnl) / position.value * 100 : null;
   if (Number.isFinite(share) && position.pnl !== 0) {
@@ -198,14 +199,19 @@ function whaleStoryParts(whale, period, time) {
       : share >= 1 ? 'The open trade is carrying a sizable unrealized gain' : 'The open trade is in profit, though the gain is small relative to its size';
     positionText += ` ${context}: ${formattedShare}% of position value, not account return.`;
   }
+  if (position.leverage >= 10) {
+    positionText += ' High leverage magnifies gains and losses relative to margin.';
+  } else if (position.value >= 1000000) {
+    positionText += ` The ${value} notional makes this a large open position, not a realized trade.`;
+  }
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
   const referralUrl = 'https://hyperdash.com/join/benanh';
   const profileUrl = `https://hyperdash.com/address/${whale.address}`;
   return { address, performance, positionText, details, profileUrl, referralUrl };
 }
-function whaleStory(whale, period, time) {
-  const { address, performance, positionText, details } = whaleStoryParts(whale, period, time);
-  return ['SMART TRADERS', `Smart trader ${address}${performance}`, positionText, details].filter(Boolean).join('\n\n');
+function whaleStory(whale, period, time, session) {
+  const { address, performance, positionText, details } = whaleStoryParts(whale, period, time, session);
+  return [`Smart trader ${address}${performance}`, positionText, details].filter(Boolean).join('\n\n');
 }
 
 if (typeof module !== 'undefined') module.exports = { whaleSession, whaleCandidates, findWhale, findWhaleStories, whaleStoryParts, whaleStory, loadWhales };
