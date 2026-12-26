@@ -430,7 +430,7 @@ async function showKeyLevelCard(row, pinned) {
   });
   try {
     const whales = await loadWhales();
-    if (levelCard.request !== request) return;
+    if (levelCard.request !== request || whales.session.start !== whaleSession().start) return;
     levelCard.whales = whales;
   } catch (error) {
     console.warn('Whale data unavailable', error);
@@ -465,6 +465,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') hide
 if (typeof window !== 'undefined') window.addEventListener('scroll', () => { if (levelCard.coin && levelCard.row?.isConnected) positionKeyLevelCard(); }, { passive: true });
 function updateClock() {
   $('#clock').textContent = `${new Intl.DateTimeFormat('en', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date())} UTC`;
+  if (typeof whaleSession === 'function') $('#market-session').textContent = `${whaleSession().name.toUpperCase()} SESSION`;
 }
 updateClock();
 refreshMarkets();

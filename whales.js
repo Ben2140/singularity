@@ -125,7 +125,9 @@ function findWhale(sample, coin, period, excludedAddress = '') {
   const candidates = sample.accounts.filter(account => account[period] > 0 && account.address.toLowerCase() !== excludedAddress.toLowerCase())
     .map(account => ({ ...account, position: account.positions.find(position => position.coin === coin) }))
     .filter(account => account.position && account.position.pnl > 0);
-  return candidates.sort((a, b) => b.position.pnl - a.position.pnl || b[period] - a[period] || a.address.localeCompare(b.address))[0] || null;
+  const otherPeriod = period === 'day' ? 'week' : 'day';
+  return candidates.sort((a, b) => Number(b[otherPeriod] > 0) - Number(a[otherPeriod] > 0)
+    || b.position.pnl - a.position.pnl || b[period] - a[period] || a.address.localeCompare(b.address))[0] || null;
 }
 function findWhaleStories(sample, coin) {
   let day = findWhale(sample, coin, 'day');
@@ -161,21 +163,32 @@ function whaleStoryParts(whale, period, time) {
   const address = `${whale.address.slice(0, 8)}...${whale.address.slice(-5)}`;
   const variant = (Math.floor(time / 3600000) + parseInt(whale.address.slice(-4), 16) + (period === 'week' ? 1 : 0)) % 3;
   const window = period === 'day' ? 'daily' : 'weekly';
-  const performance = accountPnl ? [
+  let performance = accountPnl ? [
     ` recorded ${accountPnl} in ${window} account PnL on Hyperliquid.`,
     ` stands out with ${accountPnl} in ${window} account PnL on Hyperliquid.`,
     ` posted ${accountPnl} in ${window} Hyperliquid account PnL.`
   ][variant] : ' holds an open position on Hyperliquid.';
+  const otherPeriod = period === 'day' ? 'week' : 'day';
+  const otherPnl = whaleMoney(whale[otherPeriod]);
+  if (otherPnl) {
+    const otherWindow = otherPeriod === 'day' ? 'daily' : 'weekly';
+    const sign = whale[otherPeriod] > 0 ? '+' : whale[otherPeriod] < 0 ? '-' : '';
+    performance += ` Its ${otherWindow} account PnL was ${sign}${otherPnl}.`;
+  }
   const leverage = position.leverage > 0 ? `${position.leverage}x ` : '';
   const positionValue = value ? ` (${value})` : '';
   const positionPnl = pnl ? position.pnl > 0 ? `, with ${pnl} in unrealized profit`
     : position.pnl < 0 ? `, with ${pnl} in unrealized loss` : ', with $0 unrealized PnL' : '';
   const side = position.size > 0 ? 'long' : 'short';
-  const positionText = [
+  let positionText = [
     `At the snapshot, the wallet's ${leverage}${side} position was ${size} $${position.coin}${positionValue}${positionPnl}.`,
     `In the snapshot, the trader held ${size} $${position.coin}${positionValue} as a ${side}${leverage ? ` at ${leverage.trim()} leverage` : ''}${positionPnl}.`,
     `At the snapshot — position watch: ${size} $${position.coin}${positionValue} · ${leverage}${side}${positionPnl}.`
   ][variant];
+  const share = position.value > 0 && Number.isFinite(position.pnl) ? Math.abs(position.pnl) / position.value * 100 : null;
+  if (Number.isFinite(share) && position.pnl !== 0) {
+    positionText += ` That unrealized ${position.pnl > 0 ? 'gain' : 'loss'} was ${share.toLocaleString('en-US', { maximumFractionDigits: 2 })}% of position value, not account return.`;
+  }
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
   const referralUrl = 'https://hyperdash.com/join/benanh';
   return { address, performance, positionText, details, referralUrl };
