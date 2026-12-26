@@ -33,7 +33,7 @@ function liqIsTop(coin) {
 }
 function onTopLiquidationAssets(coins) {
   liqTopAssets = new Set(coins.map((coin) => coin.toUpperCase()));
-  liqState.rows = liqState.rows.filter((row) => liqIsTop(row.coin));
+  liqState.rows = liqState.rows.filter((row) => !row.imminent || liqIsTop(row.coin));
   liqSyncFromCache();
   liqRender();
 }
@@ -211,7 +211,7 @@ function addLiquidation(event) {
   }
 }
 function liqPersist() {
-  const rows = new Map(liqCachedRows(feedCache.read('wickbreaker-liquidations-v1')).filter((row) => liqIsTop(row.coin)).map((row) => [liqKey(row), row]));
+  const rows = new Map(liqCachedRows(feedCache.read('wickbreaker-liquidations-v1')).map((row) => [liqKey(row), row]));
   for (const row of liqState.rows.filter((item) => !item.imminent)) {
     const previous = rows.get(liqKey(row));
     rows.set(liqKey(row), { ...previous, ...row, keyLevel: row.keyLevel || previous?.keyLevel, rsi: row.rsi ?? previous?.rsi });
@@ -621,13 +621,11 @@ function liqCachedRows(raw) {
       .replace(/\bNew (Daily|Weekly)\/New (Daily|Weekly) (High|Low)\b/g, 'New $1/$2 $3') : undefined, cached: true }));
 }
 liqState.rows = liqCachedRows(feedCache.read('wickbreaker-liquidations-v1'));
-if (liqTopAssets.size) liqState.rows = liqState.rows.filter((row) => liqIsTop(row.coin));
 liqState.rows.forEach((row) => liqState.seen.add(liqKey(row)));
 // Another tab or window saved newer liquidations: merge them in without a refresh.
 function liqSyncFromCache() {
   let changed = false;
   for (const row of liqCachedRows(feedCache.read('wickbreaker-liquidations-v1'))) {
-    if (!liqIsTop(row.coin)) continue;
     const key = liqKey(row), known = liqState.rows.find((item) => liqKey(item) === key);
     if (known) {
       if (row.keyLevel && !known.keyLevel) { known.keyLevel = row.keyLevel; changed = true; }

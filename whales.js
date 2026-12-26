@@ -227,7 +227,7 @@ function whaleStoryParts(whale, period, time, session) {
     : position.pnl < 0 ? 'Open-position caution'
       : whale.day > 0 && whale.week > 0 ? 'Two-window standout' : 'Leaderboard standout';
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
-  const profileUrl = `https://hyperdash.com/address/${whale.address}`;
+  const profileUrl = `https://hyperdash.com/address/${whale.address}?ref=cr2140`;
   return { address, storyLead, performance, positionText, details, profileUrl };
 }
 function whaleStory(whale, period, time, session) {
