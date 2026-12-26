@@ -10,12 +10,13 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=22"/);
+  assert.match(html, /src="hyperliquid\.js\?v=23"/);
   assert.match(html, /src="key-levels\.js\?v=4"/);
-  assert.match(html, /src="whales\.js\?v=8"/);
+  assert.match(html, /src="whales\.js\?v=9"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=20"/);
   assert.match(html, /src="liquidations\.js\?v=16"/);
+  assert.match(html, /<span id="market-session"[^>]*><\/span><span id="liq-volatility">/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
   assert.doesNotMatch(html, /BREAKING · LATEST FIRST/);
@@ -144,7 +145,7 @@ test('combines completed one-minute candles and makes partial results explicit',
 
 test('session scan starts without a hover and pauses in hidden tabs', async () => {
   const elements = new Map(), intervals = [];
-  let scans = 0;
+  let scans = 0, session = 'Asia';
   const element = selector => {
     if (!elements.has(selector)) elements.set(selector, {
       textContent: '', innerHTML: '', classList: { toggle() {} },
@@ -156,12 +157,19 @@ test('session scan starts without a hover and pauses in hidden tabs', async () =
   const context = vm.createContext({
     document, fetch: () => new Promise(() => {}), AbortSignal, console,
     loadWhales: async () => { scans++; return { session: { start: 1 } }; },
-    whaleSession: () => ({ start: 1 }),
+    whaleSession: () => ({ start: 1, name: session }),
     setInterval(callback) { intervals.push(callback); }
   });
   vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
   await new Promise(setImmediate);
   assert.equal(scans, 1, 'scans when the dashboard opens');
+  assert.equal(element('#market-session').textContent, 'ASIA SESSION');
+  session = 'Europe';
+  vm.runInContext('updateClock()', context);
+  assert.equal(element('#market-session').textContent, 'EUROPE SESSION');
+  session = 'US';
+  vm.runInContext('updateClock()', context);
+  assert.equal(element('#market-session').textContent, 'US SESSION');
   document.visibilityState = 'hidden';
   const scanner = intervals.find(callback => callback.name === 'refreshWhaleSession');
   assert.ok(scanner, 'session scan is scheduled');
@@ -965,7 +973,7 @@ test('volatility label updates its full text color and clears it on a tie', () =
   assert.equal(label.textContent, 'LOW VOLATILITY');
   assert.equal(label.classes.has('short'), false);
   const css = fs.readFileSync(require.resolve('./dashboard.css'), 'utf8');
-  assert.match(css, /\.liquidation-panel \.feed-heading\{justify-content:flex-end;text-align:right\}/);
+  assert.match(css, /#liq-volatility\{text-align:right;/);
 });
 
 test('mobile resume defers reconnection and cancels it when hidden again', () => {

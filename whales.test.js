@@ -52,6 +52,32 @@ test('daily and weekly stories select distinct matching profitable wallets', () 
   assert.equal(findWhaleStories({ accounts: [mixedCase, duplicateCase] }, 'BTC').length, 1);
 });
 
+test('matching wallets profitable in both leaderboard windows are preferred without excluding other winners', () => {
+  const sample = { accounts: [
+    { address: address(1), day: 100, week: -1, positions: [{ coin: 'BTC', size: 1, pnl: 100 }] },
+    { address: address(2), day: 10, week: 20, positions: [{ coin: 'BTC', size: -1, pnl: 5 }] },
+    { address: address(3), day: 0, week: 40, positions: [{ coin: 'BTC', size: 1, pnl: 50 }] }
+  ] };
+  assert.equal(findWhale(sample, 'BTC', 'day').address, address(2));
+  assert.equal(findWhale(sample, 'BTC', 'week').address, address(2));
+  assert.deepEqual(findWhaleStories(sample, 'BTC').map(item => item.whale.address), [address(2), address(3)]);
+  assert.equal(findWhale({ accounts: [sample.accounts[0]] }, 'BTC', 'day').address, address(1));
+});
+
+test('stories use the other account window and position-specific context without claiming consistency', () => {
+  const trader = { address: address(6), day: 500, week: 1200,
+    position: { coin: 'BTC', size: 2, value: 1000, pnl: 100 } };
+  const positive = whaleStory(trader, 'day', 0);
+  assert.match(positive, /weekly account PnL was \+\$1\.2K/);
+  assert.match(positive, /unrealized gain was 10% of position value, not account return/);
+  assert.doesNotMatch(positive, /consistent|session profit/i);
+  const loss = whaleStory({ ...trader, week: -200, position: { ...trader.position, pnl: -25 } }, 'day', 0);
+  assert.match(loss, /weekly account PnL was -\$200/);
+  assert.match(loss, /unrealized loss was 2\.5% of position value/);
+  const missing = whaleStory({ ...trader, week: null, position: { ...trader.position, pnl: null } }, 'day', 0);
+  assert.doesNotMatch(missing, /weekly account|of position value/);
+});
+
 test('whale stories describe losses, entry prices and missing values without inventing history', () => {
   const trader = { address: address(5), day: 14400000, position: { coin: 'UNI', size: 648485, value: 3860000, pnl: -950000, entry: 5.95, liquidation: 4.12, leverage: 20 } };
   const story = whaleStory(trader, 'day', Date.UTC(2026, 0, 2), Date.UTC(2026, 0, 1));
