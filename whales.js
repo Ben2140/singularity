@@ -173,7 +173,13 @@ function whaleStoryParts(whale, period, time) {
   if (otherPnl) {
     const otherWindow = otherPeriod === 'day' ? 'daily' : 'weekly';
     const sign = whale[otherPeriod] > 0 ? '+' : whale[otherPeriod] < 0 ? '-' : '';
-    performance += ` Its ${otherWindow} account PnL was ${sign}${otherPnl}.`;
+    if (whale[otherPeriod] > 0 && whale[period] > 0) {
+      performance += ` Both windows are positive: ${otherWindow} account PnL was ${sign}${otherPnl}.`;
+    } else if (whale[otherPeriod] < 0) {
+      performance += ` The ${otherWindow} window tells a different story, at ${sign}${otherPnl} account PnL.`;
+    } else {
+      performance += ` Its ${otherWindow} account PnL was ${sign}${otherPnl}.`;
+    }
   }
   const leverage = position.leverage > 0 ? `${position.leverage}x ` : '';
   const positionValue = value ? ` (${value})` : '';
@@ -187,11 +193,15 @@ function whaleStoryParts(whale, period, time) {
   ][variant];
   const share = position.value > 0 && Number.isFinite(position.pnl) ? Math.abs(position.pnl) / position.value * 100 : null;
   if (Number.isFinite(share) && position.pnl !== 0) {
-    positionText += ` That unrealized ${position.pnl > 0 ? 'gain' : 'loss'} was ${share.toLocaleString('en-US', { maximumFractionDigits: 2 })}% of position value, not account return.`;
+    const formattedShare = share > 0 && share < 0.01 ? 'less than 0.01' : share.toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const context = position.pnl < 0 ? 'The position is underwater'
+      : share >= 1 ? 'The open trade is carrying a sizable unrealized gain' : 'The open trade is in profit, though the gain is small relative to its size';
+    positionText += ` ${context}: ${formattedShare}% of position value, not account return.`;
   }
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
   const referralUrl = 'https://hyperdash.com/join/benanh';
-  return { address, performance, positionText, details, referralUrl };
+  const profileUrl = `https://hyperdash.com/address/${whale.address}`;
+  return { address, performance, positionText, details, profileUrl, referralUrl };
 }
 function whaleStory(whale, period, time) {
   const { address, performance, positionText, details } = whaleStoryParts(whale, period, time);

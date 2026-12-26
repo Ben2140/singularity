@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=23"/);
+  assert.match(html, /src="hyperliquid\.js\?v=24"/);
   assert.match(html, /src="key-levels\.js\?v=4"/);
-  assert.match(html, /src="whales\.js\?v=9"/);
+  assert.match(html, /src="whales\.js\?v=10"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=20"/);
   assert.match(html, /src="liquidations\.js\?v=16"/);
@@ -208,9 +208,15 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   });
   for (const file of ['./key-levels.js', './whales.js', './hyperliquid.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
   vm.runInContext(`latestItems.set('BTC', { coin: 'BTC', record: { price: 100 } });
-    Object.assign(levelCard, { coin: 'BTC', row: { getBoundingClientRect: () => ({left: 0, top: 0, bottom: 20}) }, levels: [], loading: false, whales: null });
+    Object.assign(levelCard, { coin: 'BTC', row: { getBoundingClientRect: () => ({left: 0, top: 0, bottom: 20}) }, levels: [
+      {scope: 'Daily', kind: 'High', value: 110}, {scope: 'Weekly', kind: 'Low', value: 90},
+      {scope: 'Daily', kind: 'Open', value: 100}
+    ], loading: false, whales: null });
     drawKeyLevelCard()`, context);
   const card = vm.runInContext('levelCard.element', context);
+  assert.ok(card.children.some(child => child.className === 'kl-row kl-high'));
+  assert.ok(card.children.some(child => child.className === 'kl-row kl-low kl-period'));
+  assert.ok(card.children.some(child => child.className === 'kl-row kl-open nearest'));
   assert.equal(card.children.some(child => child.className === 'whale-section'), false, 'unavailable data is hidden');
   vm.runInContext(`levelCard.whales = {time: Date.now(), accounts: [{address: '0x1111111111111111111111111111111111111111', day: 1, week: 0,
     positions: [{coin: 'ETH', size: 2, value: 100, pnl: 10}]}]}; drawKeyLevelCard()`, context);
@@ -223,10 +229,12 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   const whaleRow = section.children.find(child => child.className === 'whale-row');
   const link = whaleRow.children[0].children[1];
   assert.equal(link.textContent, '0x111111...11111');
-  assert.equal(link.href, 'https://hyperdash.com/join/benanh');
-  assert.equal(link.attributes['aria-label'], '0x111111...11111 · Hyperdash referral signup');
+  assert.equal(link.href, 'https://hyperdash.com/address/0x1111111111111111111111111111111111111111');
+  assert.equal(link.attributes['aria-label'], '0x111111...11111 · Hyperdash wallet profile');
   const copy = whaleRow.children[2].children[0];
-  assert.equal(whaleRow.children[2].children.length, 1, 'no Arkham wallet link is shown');
+  assert.equal(whaleRow.children[2].children[1].href, 'https://hyperdash.com/join/benanh');
+  assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-positive'));
+  assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-highlight' && child.textContent === '$BTC'));
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
   assert.match(copied, /^SMART TRADERS\n\nSmart trader 0x111111\.\.\.11111/);
@@ -237,7 +245,7 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   context.ClipboardItem = class { constructor(data) { this.data = data; } };
   context.navigator.clipboard.write = async items => { rich = items[0].data; };
   await copy.handlers.click();
-  assert.match(await rich['text/html'].text(), /Smart trader <a href="https:\/\/hyperdash.com\/join\/benanh">0x111111\.\.\.11111<\/a>/);
+  assert.match(await rich['text/html'].text(), /Smart trader <a href="https:\/\/hyperdash.com\/address\/0x1111111111111111111111111111111111111111">0x111111\.\.\.11111<\/a>/);
   assert.doesNotMatch(await rich['text/html'].text(), /arkm\.com/);
   assert.equal(await rich['text/plain'].text(), copied);
   vm.runInContext(`levelCard.whales.accounts[0].week = 10; drawKeyLevelCard()`, context);
@@ -245,6 +253,16 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   vm.runInContext(`levelCard.whales.accounts.push({address: '0x2222222222222222222222222222222222222222', day: 0, week: 5, positions: [{coin: 'BTC', size: 2, value: 100, pnl: 5}]}); drawKeyLevelCard()`, context);
   const stories = card.children.find(child => child.className === 'whale-section').children.filter(child => child.className === 'whale-row');
   assert.deepEqual(stories.map(row => row.children[0].children[1].textContent), ['0x111111...11111', '0x222222...22222']);
+  vm.runInContext(`var highlightTest = document.createElement('p'); appendTraderHighlights(highlightTest, '-$25 in unrealized loss on a 3x short with $BTC')`, context);
+  const highlighted = vm.runInContext('highlightTest.children.filter(child => typeof child !== "string")', context);
+  assert.equal(highlighted.find(child => child.textContent === '-$25 in unrealized loss').className, 'trader-negative');
+  assert.equal(highlighted.find(child => child.textContent === 'short').className, 'trader-negative');
+});
+
+test('breaking headlines allow a third line without expanding market headlines', () => {
+  const css = fs.readFileSync(require.resolve('./dashboard.css'), 'utf8');
+  assert.match(css, /\.news-panel \.headline h3\{[^}]*-webkit-line-clamp:2/);
+  assert.match(css, /#breaking-list \.headline h3\{-webkit-line-clamp:3\}/);
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
