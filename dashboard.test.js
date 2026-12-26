@@ -10,11 +10,11 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=25"/);
+  assert.match(html, /src="hyperliquid\.js\?v=26"/);
   assert.match(html, /src="key-levels\.js\?v=4"/);
   assert.match(html, /src="whales\.js\?v=11"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=20"/);
+  assert.match(html, /src="feeds\.js\?v=21"/);
   assert.match(html, /src="liquidations\.js\?v=16"/);
   assert.match(html, /<span id="market-session"[^>]*><\/span><span id="liq-volatility">/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
@@ -180,6 +180,65 @@ test('session scan starts without a hover and pauses in hidden tabs', async () =
   assert.equal(scans, 2, 'visible tabs check for a new session');
 });
 
+test('desktop hover card opens in liquidations and dismisses after ten seconds idle', async () => {
+  const elements = new Map(), timers = new Map();
+  let nextTimer = 0;
+  const node = () => ({
+    textContent: '', innerHTML: '', hidden: false, children: [], style: {}, handlers: {}, dataset: {}, content: { children: [] }, offsetWidth: 360, offsetHeight: 200,
+    classList: { toggle() {} },
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    insertBefore(child) { this.children.push(child); },
+    remove() {},
+    setAttribute() {},
+    addEventListener(name, callback) { this.handlers[name] = callback; },
+    querySelectorAll() { return []; }
+  });
+  const document = {
+    body: node(), addEventListener() {},
+    createElement: node,
+    querySelector(selector) {
+      if (!elements.has(selector)) {
+        const el = node();
+        if (selector === '.liquidation-panel') el.getBoundingClientRect = () => ({ left: 420, right: 900, top: 100, bottom: 800 });
+        elements.set(selector, el);
+      }
+      return elements.get(selector);
+    }
+  };
+  const context = vm.createContext({
+    document, window: { innerWidth: 1400, innerHeight: 900, addEventListener() {} },
+    fetch: () => new Promise(() => {}), AbortSignal, console, URL, Intl,
+    loadWhales: async () => ({ session: { start: 1, name: 'Asia' }, accounts: [], time: 1 }),
+    whaleSession: () => ({ start: 1, name: 'Asia' }),
+    loadKeyLevels: async () => [],
+    setInterval() {},
+    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+    clearTimeout(id) { timers.delete(id); }
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./key-levels.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(require.resolve('./whales.js'), 'utf8'), context);
+  vm.runInContext(`loadWhales = async () => ({session: {start: 1, name: 'Asia'}, accounts: [], time: 1});
+    whaleSession = () => ({start: 1, name: 'Asia'});
+    loadKeyLevels = async () => []`, context);
+  vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
+  const row = { dataset: { coin: 'BTC' }, getBoundingClientRect: () => ({ left: 100, right: 300, top: 350, bottom: 370 }) };
+  vm.runInContext(`latestItems.set('BTC', {coin: 'BTC', source: 'Hyperliquid', record: {coin: 'BTC', price: 100}})`, context);
+  await context.showKeyLevelCard(row, false);
+  const card = vm.runInContext('levelCard.element', context);
+  assert.ok(Number.parseFloat(card.style.left) >= 432 && Number.parseFloat(card.style.left) <= 528,
+    'desktop tooltip stays inside the Liquidations panel');
+  assert.equal(card.style.top, '350px');
+  let [[timerId, timer]] = [...timers.entries()];
+  assert.equal(timer.delay, 10000);
+  card.handlers.pointermove();
+  assert.equal(timers.has(timerId), false, 'card activity restarts the idle countdown');
+  [[timerId, timer]] = [...timers.entries()];
+  assert.equal(timer.delay, 10000);
+  timer.callback();
+  assert.equal(card.hidden, true);
+});
+
 test('market card hides unmatched whales and copies a linked trader story', async () => {
   const elements = new Map();
   let copied = '';
@@ -227,7 +286,6 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   const section = card.children.find(child => child.className === 'whale-section');
   assert.ok(section, 'matching whale is visible');
   assert.equal(section.children.some(child => child.textContent === 'SMART TRADERS'), false);
-  assert.match(section.children.at(-1).textContent, /Positions may have changed · partial sample/);
   assert.equal(section.children.filter(child => child.className === 'whale-row').length, 1, 'only matching periods are shown');
   const whaleRow = section.children.find(child => child.className === 'whale-row');
   const link = whaleRow.children[0].children[1];
@@ -237,14 +295,16 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   const copy = whaleRow.children[2].children[1];
   assert.equal(whaleRow.children[2].className, 'whale-details');
   assert.ok(whaleRow.children[2].children[0].children.some(child => child.textContent === '$20'));
-  assert.equal(whaleRow.children[3].children[0].href, 'https://hyperdash.com/join/benanh');
+  assert.equal(whaleRow.children[2].children.length, 2);
+  assert.equal(whaleRow.children[2].children[1].className, 'whale-copy');
+  assert.equal(whaleRow.children.length, 3, 'wallet story has no referral signup action');
   assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-positive'));
   assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-highlight' && child.textContent === '$BTC'));
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
   assert.match(copied, /^Smart trader 0x111111\.\.\.11111/);
   assert.match(copied, /US session snapshot/);
-  assert.doesNotMatch(copied, /arkm\.com|Hyperdash referral:|Leaderboard checked:|session snapshot:/);
+  assert.doesNotMatch(copied, /arkm\.com|Hyperdash referral:|Leaderboard checked:/);
   assert.equal(copy.attributes['aria-label'], 'Story copied');
   let rich;
   context.Blob = Blob;
@@ -269,6 +329,8 @@ test('breaking headlines allow a third line without expanding market headlines',
   const css = fs.readFileSync(require.resolve('./dashboard.css'), 'utf8');
   assert.match(css, /\.news-panel \.headline h3\{[^}]*-webkit-line-clamp:2/);
   assert.match(css, /#breaking-list \.headline h3\{-webkit-line-clamp:3\}/);
+  assert.match(css, /\.breaking-list\{[^}]*max-height:none;overflow:visible/);
+  assert.match(css, /\.breaking-source\{display:flex;justify-content:flex-end/);
 });
 
 test('news is filtered to top markets and breaking stories use fresh unique items', async () => {
@@ -368,8 +430,9 @@ test('news places a safe source link inline with the headline', () => {
   const breaking = makeNewsItem({ title: 'Crypto rules coming - Reuters', link: 'https://news.google.com/story' },
     { breaking: true, source: 'Google News', hosts: ['news.google.com'] });
   assert.equal(breaking.children[1].textContent, 'Crypto rules coming');
-  assert.equal(breaking.children[1].children[1].textContent, 'Reuters');
-  assert.equal(breaking.children[1].children[1].href, 'https://news.google.com/story');
+  assert.equal(breaking.children[2].className, 'breaking-source');
+  assert.equal(breaking.children[2].children[0].textContent, 'Reuters');
+  assert.equal(breaking.children[2].children[0].href, 'https://news.google.com/story');
 });
 
 test('news shows only the newest breaking tag and keeps three latest market stories visible', async () => {
