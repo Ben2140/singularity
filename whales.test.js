@@ -30,10 +30,10 @@ test('whale sample uses the most profitable daily and weekly leaderboard account
   assert.equal(findWhale(sample, 'SOL', 'day'), null);
   assert.equal(findWhale({ accounts: [sample.accounts[0]] }, 'BTC', 'day'), null, 'losing positions are not highlighted');
   const story = whaleStory(findWhale(sample, 'BTC', 'week'), 'week', Date.UTC(2026, 0, 1));
-  assert.match(story, /\$300 in weekly (?:Hyperliquid )?account PnL/);
+  assert.match(story, /weekly leaderboard with \$300 in account-wide PnL/);
   assert.match(story, /short/);
   assert.match(story, /3 \$BTC \(\$750\).*?\$25 in unrealized profit/);
-  assert.doesNotMatch(story, /snapshot:|Leaderboard checked:|2026-01-01T/);
+  assert.doesNotMatch(story, /Leaderboard checked:|2026-01-01T/);
   assert.ok(story.includes('0x000000...00002'));
   assert.doesNotMatch(story, /arkm\.com/);
   assert.doesNotMatch(story, /Hyperdash referral:/);
@@ -68,11 +68,11 @@ test('stories use the other account window and position-specific context without
   const trader = { address: address(6), day: 500, week: 1200,
     position: { coin: 'BTC', size: 2, value: 1000, pnl: 100 } };
   const positive = whaleStory(trader, 'day', 0);
-  assert.match(positive, /Both windows are positive: weekly account PnL was \+\$1\.2K/);
+  assert.match(positive, /other window is green too: weekly account PnL \+\$1\.2K/);
   assert.match(positive, /sizable unrealized gain: 10% of position value, not account return/);
   assert.doesNotMatch(positive, /consistent|session profit/i);
   const loss = whaleStory({ ...trader, week: -200, position: { ...trader.position, pnl: -25 } }, 'day', 0);
-  assert.match(loss, /weekly window tells a different story, at -\$200 account PnL/);
+  assert.match(loss, /counterpoint: weekly account PnL is -\$200/);
   assert.match(loss, /position is underwater: 2\.5% of position value/);
   const missing = whaleStory({ ...trader, week: null, position: { ...trader.position, pnl: null } }, 'day', 0);
   assert.doesNotMatch(missing, /weekly account|of position value/);
@@ -83,7 +83,7 @@ test('stories use the other account window and position-specific context without
 test('whale stories describe losses, entry prices and missing values without inventing history', () => {
   const trader = { address: address(5), day: 14400000, position: { coin: 'UNI', size: 648485, value: 3860000, pnl: -950000, entry: 5.95, liquidation: 4.12, leverage: 20 } };
   const story = whaleStory(trader, 'day', Date.UTC(2026, 0, 2), Date.UTC(2026, 0, 1));
-  assert.match(story, /\$14\.4M in daily (?:Hyperliquid )?account PnL/);
+  assert.match(story, /\$14\.4M in account-wide daily PnL/);
   assert.match(story, /648,485 \$UNI \(\$3\.86M\)/);
   assert.match(story, /20x long/);
   assert.match(story, /\$950K in unrealized loss/);
@@ -112,8 +112,8 @@ test('story wording rotates hourly while facts and links remain stable', () => {
     assert.equal(new Set(stories.map(story => story.split('\n\n')[0])).size, 3);
     assert.equal(new Set(stories.map(story => story.split('\n\n')[1])).size, 3);
     stories.forEach(story => {
-      assert.match(story, /^Smart trader 0x000000\.\.\.00005/);
-      assert.match(story, /account PnL/);
+      assert.match(story, /^Two-window standout 0x000000\.\.\.00005/);
+      assert.match(story, /account-wide .* PnL/);
       assert.match(story, /4\.6639 (?:\$BTC|tokens) \(\$217\.8K\)/);
       assert.match(story, /short/);
       assert.match(story, /3x/);
@@ -131,15 +131,18 @@ test('session stories distinguish scan context and adapt to the actual position'
     position: { coin: 'HYPE', size: 3, value: 2000000, pnl: 100, leverage: 3 } };
   for (const session of ['Asia', 'Europe', 'US']) {
     const story = whaleStory(trader, 'day', 0, session);
-    assert.match(story, new RegExp(`${session} session snapshot`));
-    assert.match(story, /large open position, not a realized trade/);
+    assert.match(story, new RegExp(`${session} session snapshot|Position snapshot \\(${session} session\\)`));
+    assert.match(story, /Scale matters: \$2M notional is open exposure, not a realized trade/);
     assert.doesNotMatch(story, /session profit|opened during|consistent/i);
   }
   const leveraged = whaleStory({ ...trader, position: { ...trader.position, leverage: 10 } }, 'day', 0, 'US');
-  assert.match(leveraged, /High leverage magnifies gains and losses relative to margin/);
-  assert.doesNotMatch(leveraged, /large open position/);
+  assert.match(leveraged, /Risk flag: 10x leverage magnifies gains and losses against margin/);
+  assert.doesNotMatch(leveraged, /Scale matters/);
   const unknown = whaleStory(trader, 'day', 0, 'unknown');
   assert.doesNotMatch(unknown, /unknown session/);
+  const narrow = whaleStory({ ...trader, position: { ...trader.position, value: 50000, entry: 100, liquidation: 97 } }, 'day', 0, 'Europe');
+  assert.match(narrow, /Tight estimated liquidation buffer: 3% from entry/);
+  assert.doesNotMatch(narrow, /held for|open for/i, 'position age is not available in snapshots');
 });
 
 test('session boundaries use UTC and roll over at midnight', () => {

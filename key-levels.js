@@ -39,10 +39,12 @@ function computeKeyLevels(candles, now = Date.now()) {
   return levels;
 }
 // The current day and week extremes also include the live price, which the cached candles may not have seen yet.
-function extendKeyLevels(levels, price) {
+function extendKeyLevels(levels, price, now = Date.now()) {
   if (!(price > 0)) return levels;
-  return levels.map((level) => (level.scope === 'Daily' || level.scope === 'Weekly') && level.kind === 'High' && price > level.value ? { ...level, value: price, isNew: true }
-    : (level.scope === 'Daily' || level.scope === 'Weekly') && level.kind === 'Low' && price < level.value ? { ...level, value: price, isNew: true } : level);
+  const utcDay = new Date(now).getUTCDay();
+  const scopes = ['Daily', 'Weekly', ...(utcDay === 0 || utcDay === 6 ? ['Weekend'] : [])];
+  return levels.map((level) => scopes.includes(level.scope) && level.kind === 'High' && price > level.value ? { ...level, value: price, isNew: true }
+    : scopes.includes(level.scope) && level.kind === 'Low' && price < level.value ? { ...level, value: price, isNew: true } : level);
 }
 function klPrice(value) {
   return `$${value.toLocaleString('en-US', value >= 100 ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: value >= 1 ? 2 : 6 })}`;
@@ -54,15 +56,34 @@ function matchKeyLevels(price, levels, pct = KL_MATCH_PCT) {
     .sort((a, b) => Math.abs(price - a.value) - Math.abs(price - b.value));
   if (!near.length) return null;
   const anchor = near[0].value;
-  const cluster = near.filter((level) => Math.abs(level.value - anchor) / anchor * 100 <= 0.02);
+  const cluster = near.filter((level) => Math.abs(level.value - anchor) / anchor * 100 <= pct);
   const label = KL_KINDS.map((kind) => {
     const matches = cluster.filter((level) => level.kind === kind);
     return [true, false].map((isNew) => {
-      const scopes = matches.filter((level) => Boolean(level.isNew) === isNew).map((level) => level.scope);
+      const scopes = [...new Set(matches.filter((level) => Boolean(level.isNew) === isNew).map((level) => level.scope))];
       return scopes.length ? `${isNew ? 'New ' : ''}${scopes.join('/')} ${kind}` : '';
     }).filter(Boolean).join(' / ');
   }).filter(Boolean).join(' / ');
   return { label, value: anchor, count: cluster.length, text: `Key Level${cluster.length > 1 ? 's' : ''}: ${label} at ${klPrice(anchor)}` };
+}
+function groupKeyLevels(levels, pct = KL_MATCH_PCT) {
+  const grouped = [];
+  for (const kind of KL_KINDS) {
+    const remaining = levels.filter((level) => level.kind === kind).sort((a, b) => b.value - a.value);
+    while (remaining.length) {
+      const cluster = [remaining.shift()];
+      for (let i = remaining.length - 1; i >= 0; i--) {
+        if (Math.abs(cluster[0].value - remaining[i].value) / cluster[0].value * 100 <= pct) {
+          cluster.push(remaining.splice(i, 1)[0]);
+        }
+      }
+      const fresh = [...new Set(cluster.filter((level) => level.isNew).map((level) => level.scope))];
+      const established = [...new Set(cluster.filter((level) => !level.isNew).map((level) => level.scope))];
+      const scopes = [fresh.length && `New ${fresh.join('/')}`, established.join('/')].filter(Boolean).join(' / ');
+      grouped.push({ kind, levels: cluster, value: cluster[0].value, label: `${scopes} ${kind}` });
+    }
+  }
+  return grouped.sort((a, b) => b.value - a.value);
 }
 
 const klCache = new Map();
@@ -107,4 +128,4 @@ function loadKeyLevels(ids) {
   return entry.promise;
 }
 
-if (typeof module !== 'undefined') module.exports = { computeKeyLevels, extendKeyLevels, matchKeyLevels, klPrice, loadKeyLevels };
+if (typeof module !== 'undefined') module.exports = { computeKeyLevels, extendKeyLevels, matchKeyLevels, groupKeyLevels, klPrice, loadKeyLevels };

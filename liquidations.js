@@ -645,6 +645,21 @@ function liqSyncFromCache() {
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('storage', (event) => { if (event.key === 'wickbreaker-liquidations-v1') liqSyncFromCache(); });
 }
+if (typeof IntersectionObserver !== 'undefined') {
+  let panelWasVisible = false;
+  const panelObserver = new IntersectionObserver((entries) => {
+    const entry = entries[0];
+    if (!entry || document.visibilityState === 'hidden') return;
+    if (!entry.isIntersecting) { panelWasVisible = false; return; }
+    if (panelWasVisible) return;
+    panelWasVisible = true;
+    liqReconnectAll(15000);
+    liqSyncFromCache();
+    liqRender();
+  }, { threshold: 0.01 });
+  const panel = liqDom('.liquidation-panel');
+  if (panel) panelObserver.observe(panel);
+}
 // Returning to a backgrounded tab (common on mobile): replace silent sockets and pull anything another tab saved.
 let liqHiddenAt = 0;
 let liqResumeTimer;
