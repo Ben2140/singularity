@@ -14,9 +14,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   assert.match(html, /src="key-levels\.js\?v=6"/);
   assert.match(html, /src="whales\.js\?v=14"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=23"/);
-  assert.match(html, /src="liquidations\.js\?v=19"/);
-  assert.match(html, /src="share\.js\?v=4"/);
+  assert.match(html, /src="feeds\.js\?v=24"/);
+  assert.match(html, /src="liquidations\.js\?v=20"/);
+  assert.match(html, /src="share\.js\?v=5"/);
   assert.match(html, /<h2 id="market-title">Markets<\/h2><button[^>]+id="share-markets"[^>]+aria-label="Share markets"/);
   assert.match(html, /<h2 id="liquidations-title">Liquidations<\/h2><button[^>]+id="share-liquidations"[^>]+aria-label="Share liquidations"/);
   assert.doesNotMatch(html, /liq-filter|Filter liquidations by exchange/);
@@ -506,9 +506,11 @@ test('news places a safe source link below each headline', () => {
   assert.equal(noSource.children[2].children[0].textContent, 'Financial media');
   const breaking = makeNewsItem({ title: 'Crypto rules coming - Reuters', link: 'https://news.google.com/story' },
     { breaking: true, source: 'Google News', hosts: ['news.google.com'] });
-  assert.equal(breaking.children[1].children[0].textContent, 'Crypto rules coming');
-  assert.equal(breaking.children[1].children[2].textContent, 'Reuters');
-  assert.equal(breaking.children[1].children[2].href, 'https://news.google.com/story');
+  assert.equal(breaking.children[1].children[0].textContent, 'Crypto rules ');
+  assert.equal(breaking.children[1].children[1].children[0].textContent, 'coming');
+  assert.equal(breaking.children[1].children[1].children[1], '\u00a0·\u00a0');
+  assert.equal(breaking.children[1].children[1].children[2].textContent, 'Reuters');
+  assert.equal(breaking.children[1].children[1].children[2].href, 'https://news.google.com/story');
 });
 
 test('breaking story fitting leaves room for the source and restores text when space grows', () => {
@@ -518,16 +520,18 @@ test('breaking story fitting leaves room for the source and restores text when s
     fetch: () => new Promise(() => {}), AbortSignal, URL, Intl, console, setInterval() {}
   });
   vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
-  const text = { textContent: '' };
+  const text = { textContent: '' }, lastWord = { textContent: '' };
   let capacity = 20;
-  const title = { clientWidth: 100, clientHeight: 3, get scrollHeight() { return text.textContent.length <= capacity ? 3 : 5; } };
-  const article = { breakingTitle: title, breakingText: text, breakingHeadline: 'A much longer headline for a breaking story' };
+  const title = { clientWidth: 100, clientHeight: 3, scrollWidth: 100, get scrollHeight() { return (text.textContent + lastWord.textContent).length <= capacity ? 3 : 5; }, getBoundingClientRect: () => ({ right: 100 }) };
+  const source = { style: {}, getBoundingClientRect: () => ({ right: 80 }) };
+  const article = { breakingTitle: title, breakingText: text, breakingLastWord: lastWord, breakingSource: source, breakingHeadline: 'A much longer headline for a breaking story' };
   context.fitBreakingHeadline(article);
-  assert.ok(text.textContent.endsWith('…'));
-  assert.ok(text.textContent.length <= capacity);
+  assert.ok(lastWord.textContent.endsWith('…'));
+  assert.ok((text.textContent + lastWord.textContent).length <= capacity);
+  assert.equal(source.style.marginLeft, '19px');
   capacity = 100;
   context.fitBreakingHeadline(article);
-  assert.equal(text.textContent, article.breakingHeadline);
+  assert.equal(text.textContent + lastWord.textContent, article.breakingHeadline);
 });
 
 test('news shows only the newest breaking tag and keeps three latest market stories visible', async () => {
