@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=30">
+  <link rel="stylesheet" href="dashboard.css?v=31">
   <link rel="stylesheet" href="dashboard-intro.css?v=3">
   <script src="promotions.js?v=2" defer></script>
   <script src="feed-cache.js?v=2" defer></script>
@@ -18,8 +18,8 @@
   <script src="hyperliquid.js?v=30" defer></script>
   <script src="feeds.js?v=22" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
-  <script src="liquidations.js?v=18" defer></script>
-  <script src="share.js?v=1" defer></script>
+  <script src="liquidations.js?v=19" defer></script>
+  <script src="share.js?v=3" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -53,11 +53,10 @@
       <div class="dashboard">
         <section class="panel market-panel" aria-labelledby="market-title">
           <header class="panel-header">
-            <div><p class="panel-kicker"><span>01</span> THE TAPE</p><h2 id="market-title">Markets <span>↗</span></h2></div>
+            <div><p class="panel-kicker"><span>01</span> THE TAPE</p><div class="panel-title"><h2 id="market-title">Markets</h2><button type="button" class="panel-share" id="share-markets" aria-label="Share markets" title="Share markets"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg></button></div></div>
             <div class="badge"><span class="market-dot" id="market-live-dot"></span> <span id="connection-state">CONNECTING</span></div>
           </header>
           <p class="panel-description">Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins.</p>
-          <button type="button" class="panel-share" id="share-markets">Share markets ↗</button>
           <div class="table-wrap">
             <table><thead><tr><th scope="col">ASSET</th><th scope="col" class="right">PRICE</th><th scope="col" class="right">24H %</th></tr></thead><tbody id="ticker-rows"></tbody></table>
             <p class="live-empty" id="market-loading">Loading exchange candles…</p>
@@ -67,16 +66,9 @@
 
         <section class="panel liquidation-panel" aria-labelledby="liquidations-title">
           <header class="panel-header">
-            <div><p class="panel-kicker"><span>02</span> THE SQUEEZE</p><h2 id="liquidations-title">Liquidations <span>↗</span></h2></div>
+            <div><p class="panel-kicker"><span>02</span> THE SQUEEZE</p><div class="panel-title"><h2 id="liquidations-title">Liquidations</h2><button type="button" class="panel-share" id="share-liquidations" aria-label="Share liquidations" title="Share liquidations"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg></button></div></div>
             <div class="badge social-badge"><span id="flow-state">CONNECTING</span></div>
           </header>
-          <button type="button" class="panel-share" id="share-liquidations">Share liquidations ↗</button>
-          <div class="social-filters" role="group" aria-label="Filter liquidations by exchange">
-            <button type="button" class="liq-filter active" data-exchange="all" aria-pressed="true">ALL</button>
-            <button type="button" class="liq-filter" data-exchange="Hyperliquid" aria-pressed="false">HYPERLIQUID</button>
-            <button type="button" class="liq-filter" data-exchange="Bybit" aria-pressed="false">BYBIT</button>
-            <button type="button" class="liq-filter" data-exchange="Bitget" aria-pressed="false">BITGET</button>
-          </div>
           <div class="feed-heading"><span id="market-session" title="Approximate market session, fixed UTC boundaries"></span><span id="liq-volatility">LOW VOLATILITY</span></div>
           <div class="feed-list" id="liquidation-list" aria-live="polite"><p class="live-empty">Connecting to liquidation feeds…</p></div>
           <p class="panel-footnote" id="liquidation-status" role="status" hidden>Connecting…</p>

@@ -15,7 +15,11 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   assert.match(html, /src="whales\.js\?v=14"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=22"/);
-  assert.match(html, /src="liquidations\.js\?v=18"/);
+  assert.match(html, /src="liquidations\.js\?v=19"/);
+  assert.match(html, /src="share\.js\?v=3"/);
+  assert.match(html, /<h2 id="market-title">Markets<\/h2><button[^>]+id="share-markets"[^>]+aria-label="Share markets"/);
+  assert.match(html, /<h2 id="liquidations-title">Liquidations<\/h2><button[^>]+id="share-liquidations"[^>]+aria-label="Share liquidations"/);
+  assert.doesNotMatch(html, /liq-filter|Filter liquidations by exchange/);
   assert.match(html, /<span id="market-session"[^>]*><\/span><span id="liq-volatility">/);
   assert.ok(html.indexOf('class="panel market-panel"') < html.indexOf('class="panel liquidation-panel"'));
   assert.ok(html.indexOf('class="panel liquidation-panel"') < html.indexOf('class="panel news-panel"'));
@@ -692,7 +696,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
       addEventListener(name, callback) { this.handler = callback; }
     };
   }
-  const elements = new Map(), buttons = ['all', 'Bybit'].map((exchange) => Object.assign(node(), { dataset: { exchange } }));
+  const elements = new Map();
   const sockets = [], sent = [];
   class FakeSocket {
     constructor(url) { this.url = url; this.readyState = 1; this.handlers = {}; sockets.push(this); }
@@ -701,7 +705,7 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   }
   const now = Date.now();
   const context = vm.createContext({
-    document: { addEventListener() {}, querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => buttons, createElement: node },
+    document: { addEventListener() {}, querySelector: (selector) => elements.get(selector) || elements.set(selector, node()).get(selector), querySelectorAll: () => [], createElement: node },
     WebSocket: FakeSocket, AbortSignal, URL, Intl, console, setInterval() {}, setTimeout() {}, clearInterval() {},
     fetch: async (url) => {
       if (url.includes('bybit')) return { ok: true, json: async () => ({ retCode: 0, result: { list: [
@@ -746,20 +750,15 @@ test('liquidations keep only $10k+ events from Hyperliquid, Bybit and Bitget', a
   assert.equal(line(list.children[1])[1].textContent, '$2,500');
   assert.match(list.children[1].className, /short/);
   assert.match(elements.get('#liquidation-status').textContent, /Bybit LIVE \(2 symbols\) · 2 seen · Bitget LIVE · 2 seen/);
-  buttons[1].handler();
-  assert.equal(list.children.length, 1, 'exchange filter applies');
-  assert.equal(line(list.children[0]).length, 1);
-  assert.equal(line(list.children[0])[0].children[0], '🟢 #ETH Liquidated Short: $25K at ');
-  assert.equal(line(list.children[0])[0].children[1].textContent, '$2,500');
-  assert.equal(line(list.children[0])[0].children[1].className, 'liq-price');
-  assert.match(line(list.children[0])[0].href, /^https:\/\/www\.bybit\.com\//);
-  assert.equal(buttons[1].attributes['aria-pressed'], 'true');
+  assert.equal(line(list.children[1])[3].textContent, 'ByBit');
+  assert.match(line(list.children[1])[3].href, /^https:\/\/www\.bybit\.com\//);
   const imminent = context.liqRow({ exchange: 'Bybit', symbol: 'ETHUSDT', coin: 'ETH', side: 'SHORT', price: 2500,
     notional: 25000, time: now, imminent: true, distance: 0.1, liquidationPrice: 2499 }, false);
   assert.match(imminent.className, /short/);
-  assert.equal(imminent.children[0].children[0].children[1].textContent, '$2,499');
-  assert.equal(imminent.children[0].children[0].children[1].className, 'liq-price');
-  assert.equal(imminent.children[0].children[0].children[2], ')');
+  assert.equal(imminent.children[0].children[1].textContent, '$2,499');
+  assert.equal(imminent.children[0].children[1].className, 'liq-price');
+  assert.equal(imminent.children[0].children[2], ')');
+  assert.equal(imminent.children[0].children[4].textContent, 'ByBit');
   assert.equal(imminent.children.at(-1).dateTime, new Date(now).toISOString());
 });
 
@@ -767,16 +766,16 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   const storage = new Map(), now = Date.now();
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
   function launch() {
-    const elements = new Map(), buttons = ['all', 'Hyperliquid', 'Bybit', 'Bitget'].map((exchange) => ({ dataset: { exchange }, classList: { toggle() {} }, setAttribute() {}, addEventListener(_, fn) { this.handler = fn; } }));
+    const elements = new Map();
     const node = () => ({ className: '', children: [], classList: { toggle() {} }, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; } });
     const context = vm.createContext({
-      document: { addEventListener() {}, querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => buttons, createElement: node },
+      document: { addEventListener() {}, querySelector: (key) => elements.get(key) || elements.set(key, node()).get(key), querySelectorAll: () => [], createElement: node },
       localStorage, URL, Intl, AbortSignal, console: { warn() {} }, setInterval() {}, setTimeout() {}, clearInterval() {},
       WebSocket: class { addEventListener() {} }, fetch: async () => { throw new Error('offline'); }
     });
     for (const file of ['./feed-cache.js', './arcade/events.js', './liquidations.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
     context.onTopLiquidationAssets(['HYPE', 'ETH', 'BTC', 'SOL', ...Array.from({ length: 12 }, (_, i) => `COIN${i}`)]);
-    return { context, elements, buttons };
+    return { context, elements };
   }
   const first = launch();
   const event = { exchange: 'Hyperliquid', symbol: 'HYPE', coin: 'HYPE', side: 'LONG', price: 60.53, notional: 16240, time: now - 1000 };
@@ -789,10 +788,9 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   assert.equal(list.children[0].children[0].children[2], ' on ');
   restored.context.addLiquidation(event);
   assert.equal(list.children.length, 1, 'replayed event is not duplicated');
-  restored.buttons[1].handler();
-  const link = list.children[0].children[0].children[0];
-  assert.equal(link.children[0], '🔴 #HYPE Liquidated Long: $16.24K at ');
-  assert.equal(link.children[1].textContent, '$60.53');
+  const line = list.children[0].children[0].children, link = line[3];
+  assert.equal(line[0], '🔴 #HYPE Liquidated Long: $16.24K at ');
+  assert.equal(line[1].textContent, '$60.53');
   assert.equal(link.href, 'https://app.hyperliquid.xyz/join/CR2140');
   for (let i = 0; i < 12; i++) first.context.addLiquidation({ ...event, symbol: `COIN${i}`, coin: `COIN${i}`, time: now - 100 + i });
   const latest = first.elements.get('#liquidation-list');
@@ -814,11 +812,9 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
     first.context.addLiquidation({ ...event, exchange, symbol, coin: symbol.slice(0, -4), time: now - 2000 });
   }
   const separate = launch();
-  assert.equal(separate.elements.get('#liquidation-list').children.length, 10, 'all tab shows only ten');
-  for (const index of [1, 2, 3]) {
-    separate.buttons[index].handler();
-    assert.equal(separate.elements.get('#liquidation-list').children.length, index === 1 ? 10 : 1, 'each exchange retains its own recent events');
-  }
+  assert.equal(separate.elements.get('#liquidation-list').children.length, 10, 'combined feed shows only ten');
+  const cachedExchanges = new Set(JSON.parse(storage.get('wickbreaker-liquidations-v1')).map(row => row.exchange));
+  assert.deepEqual([...cachedExchanges].sort(), ['Bitget', 'Bybit', 'Hyperliquid'], 'each exchange retains recent events');
 });
 
 test('feed cache handles corrupt data and unavailable storage without blocking feeds', () => {
@@ -983,13 +979,12 @@ test('liquidation rate labels a single hot ticker, the whole market, or low vola
   const context = liquidationContext();
   const now = Date.now();
   const log = (coin, count, notional, ago = 1000) => Array.from({ length: count }, () => ({ exchange: 'Bybit', coin, notional, time: now - ago }));
-  const run = (entries, exchange = 'all') => JSON.parse(vm.runInContext(`JSON.stringify(liqVolatility(${JSON.stringify(entries)}, ${now}, '${exchange}'))`, context));
+  const run = entries => JSON.parse(vm.runInContext(`JSON.stringify(liqVolatility(${JSON.stringify(entries)}, ${now}))`, context));
   assert.equal(run(log('BTC', 2, 20000)).level, 'LOW');
   assert.equal(run(log('BTC', 3, 20000, 10 * 60000)).level, 'LOW', 'old liquidations are ignored');
   assert.deepEqual([run(log('XAU', 5, 20000)).level, run(log('XAU', 5, 20000)).coin], ['HIGH', 'XAU']);
   const broad = [...log('BTC', 5, 100000), ...log('ETH', 4, 100000), ...log('SOL', 4, 100000)];
   assert.deepEqual([run(broad).level, run(broad).coin], ['HIGH', null], 'no single ticker dominates a market-wide spike');
-  assert.equal(run(broad, 'Bitget').level, 'LOW', 'the exchange filter narrows the sample');
   const longs = log('BTC', 3, 20000).map(entry => ({ ...entry, side: 'LONG' }));
   const shorts = log('BTC', 2, 100000).map(entry => ({ ...entry, side: 'SHORT' }));
   assert.equal(run([...longs, ...shorts]).side, 'LONG', 'color follows event count, not notional');
@@ -997,7 +992,7 @@ test('liquidation rate labels a single hot ticker, the whole market, or low vola
   assert.equal(run([...longs.slice(0, 2), ...shorts, shorts[0]]).side, 'SHORT');
   assert.equal(run([...longs, { ...shorts[0], notional: 400000 }, ...log('ETH', 5, 20000).map(entry => ({ ...entry, side: 'SHORT' }))]).side, 'LONG',
     'other tickers do not affect the named ticker direction');
-  assert.equal(run([...longs, ...shorts], 'Bitget').side, null, 'filtered-out events do not affect the label');
+  assert.equal(run([...longs.map(entry => ({ ...entry, exchange: 'Bybit' })), ...shorts.map(entry => ({ ...entry, exchange: 'Bitget' }))]).side, 'LONG', 'volatility combines exchanges');
   assert.equal(run(broad).side, null, 'market-wide high volatility has no ticker direction');
 });
 

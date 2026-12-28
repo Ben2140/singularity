@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 function shareContext() {
-  const elements = new Map(), drawn = [], revoked = [];
+  const elements = new Map(), drawn = [], ink = [], dots = [], revoked = [];
   const element = selector => {
     if (!elements.has(selector)) elements.set(selector, {
       textContent: '', hidden: false, disabled: false, handlers: {},
@@ -25,8 +25,13 @@ function shareContext() {
       createElement(tag) {
         if (tag === 'a') return { click() {} };
         assert.equal(tag, 'canvas');
+        const canvasContext = {
+          fillRect() {}, beginPath() {}, arc() {}, fill() { dots.push(this.fillStyle); },
+          fillText(text) { drawn.push(text); ink.push({ text, color: this.fillStyle }); },
+          measureText: text => ({ width: text.length * 10 })
+        };
         return { width: 0, height: 0,
-          getContext: () => ({ fillRect() {}, fillText: text => drawn.push(text), measureText: text => ({ width: text.length * 10 }) }),
+          getContext: () => canvasContext,
           toBlob: callback => callback(new Blob(['image'], { type: 'image/png' })) };
       }
     },
@@ -35,19 +40,19 @@ function shareContext() {
     currentMarketTopAssets: ['BTC', 'ETH'],
     latestItems: new Map([['BTC', { coin: 'BTC', record: { price: 100, change: 2 } }], ['ETH', { coin: 'ETH', record: { price: 10, change: -1 } }]]),
     price: value => `$${value}`, percent: value => ({ text: `${value > 0 ? '+' : ''}${value}%` }),
-    liqState: { filter: 'Bybit', rows: [
+    liqState: { rows: [
       { coin: 'BTC', side: 'LONG', price: 100, notional: 20000, time: 160000, exchange: 'Bybit' },
       { coin: 'BTC', side: 'SHORT', price: 100, notional: 30000, time: 150000, exchange: 'Bybit', imminent: true },
       { coin: 'ETH', side: 'SHORT', price: 10, notional: 20000, time: 150000, exchange: 'Bitget' },
       { coin: 'BTC', side: 'SHORT', price: 100, notional: 20000, time: 90000, exchange: 'Bybit' }
     ] },
     liqIsTop: () => true, liqAmount: value => `$${value}`, liqPrice: value => `$${value}`,
-    LIQ_VOL_WINDOW_MS: 300000, liqLog: [], liqVolatility: () => ({ level: 'HIGH' }),
+    LIQ_VOL_WINDOW_MS: 300000, liqLog: [], liqVolatility: () => ({ level: 'HIGH', side: 'LONG' }),
     liqVolatilityText: () => 'HIGH VOLATILITY'
   });
   element('#connection-state').textContent = 'STALE RANKINGS';
   vm.runInContext(fs.readFileSync(require.resolve('./share.js'), 'utf8'), context);
-  return { context, elements, element, drawn, revoked };
+  return { context, elements, element, drawn, ink, dots, revoked };
 }
 
 test('share graphics use visible top tickers and watermarks with stale data status', async () => {
@@ -68,18 +73,30 @@ test('share graphics use visible top tickers and watermarks with stale data stat
   assert.deepEqual(revoked, ['blob:share-preview']);
 });
 
-test('liquidation video uses confirmed recent events from current session and selected exchange', () => {
+test('liquidation video uses confirmed recent events from all exchanges in the current session', () => {
   const { context } = shareContext();
   const snapshot = context.shareSnapshot('liquidations', 200000);
-  assert.equal(snapshot.rows.length, 2, 'imminent and other-exchange events are excluded');
-  assert.equal(snapshot.recent.length, 1, 'events from before the session are excluded from video');
+  assert.equal(snapshot.rows.length, 3, 'imminent estimates are excluded but all exchanges remain');
+  assert.equal(snapshot.recent.length, 2, 'events from before the session are excluded from video');
   assert.equal(snapshot.recent[0].side, 'LONG');
   assert.equal(snapshot.high, true);
   return assert.rejects(context.recordShareVideo(snapshot), /not supported/);
 });
 
+test('liquidation graphics match the feed colors for long and short events', () => {
+  const { context, ink, dots } = shareContext();
+  const snapshot = context.shareSnapshot('liquidations', 200000);
+  context.drawShareGraphic(context.document.createElement('canvas'), snapshot);
+  assert.deepEqual(dots, ['#ff8a7a', '#c7f276', '#c7f276']);
+  assert.ok(ink.some(entry => entry.text === '$100' && entry.color === '#ff8a7a'));
+  assert.ok(ink.some(entry => entry.text === '$10' && entry.color === '#c7f276'));
+  assert.ok(ink.some(entry => entry.text.includes('Liquidated Long') && entry.color === '#dce7dc'));
+  assert.ok(ink.some(entry => entry.text === 'Bybit' && entry.color === '#c7f276'));
+  assert.ok(ink.some(entry => entry.text === 'HIGH VOLATILITY' && entry.color === '#ff8a7a'));
+});
+
 test('high-volatility video records watermarked frames and stops its stream', async () => {
-  const { context, drawn } = shareContext();
+  const { context, drawn, dots } = shareContext();
   const createElement = context.document.createElement;
   let interval, stopped = false, now = 200000;
   context.Date = class extends Date { static now() { return now; } };
@@ -104,6 +121,7 @@ test('high-volatility video records watermarked frames and stops its stream', as
   assert.ok(blob.size > 0);
   assert.equal(stopped, true);
   assert.ok(drawn.filter(text => text === 'PerProp.trade').length >= 2, 'watermark appears in recorded frames');
+  assert.deepEqual(dots, ['#ff8a7a', '#c7f276'], 'video frames use the same event colors');
 });
 
 test('video creation is disabled without high volatility', async () => {
