@@ -188,7 +188,7 @@ function renderMarkets() {
     const icon = /^[a-z0-9]+$/i.test(item.coin) ? `<img src="https://cdn.jsdelivr.net/gh/atomiclabs/cryptocurrency-icons@master/32/color/${item.coin.toLowerCase()}.png" alt="" loading="lazy">` : '';
     const initial = item.coin.slice(0, 1).toUpperCase();
     const change = percent(item.record.change);
-    return `<tr data-coin="${escapeHTML(item.coin)}" tabindex="0"><td><span class="asset"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></span></td><td class="right mono price-cell" data-value="${item.record.price}">${price(item.record.price)}</td><td class="right mono change-cell${change.className}">${change.text}</td></tr>`;
+    return `<tr data-coin="${escapeHTML(item.coin)}"><td><button type="button" class="asset ticker-trigger" aria-label="Show ${escapeHTML(item.coin)} key levels and wallets"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></button></td><td class="right mono price-cell" data-value="${item.record.price}">${price(item.record.price)}</td><td class="right mono change-cell${change.className}">${change.text}</td></tr>`;
   }).join(''));
   $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove(), { once: true }));
   refreshKeyLevelCard();
@@ -299,7 +299,7 @@ function startLivePrices() {
     return changed;
   });
 }
-// Hover (desktop), focus or tap (mobile) on a market row shows its daily/weekly/weekend key levels.
+// Hover, focus or tap on a ticker shows its daily/weekly/weekend key levels.
 const levelCard = { coin: null, pinned: false, levels: [], element: null, row: null, request: 0 };
 function levelIds(item) {
   return item.source === 'Hyperliquid' ? { hl: item.record.coin } : { hl: item.coin, binance: item.record.symbol };
@@ -496,16 +496,16 @@ async function refreshWhaleSession() {
   } catch (error) { console.warn('Session trader scan unavailable; retrying', error); }
 }
 const tickerRows = $('#ticker-rows');
-tickerRows.addEventListener('mouseover', event => { const row = event.target.closest?.('tr'); if (row && !levelCard.pinned) showKeyLevelCard(row, false); });
-tickerRows.addEventListener('pointermove', () => { if (levelCard.coin) resetKeyLevelCardIdleTimer(); });
-tickerRows.addEventListener('pointerdown', () => { if (levelCard.coin) resetKeyLevelCardIdleTimer(); });
-tickerRows.addEventListener('focusin', event => { const row = event.target.closest?.('tr'); if (row) showKeyLevelCard(row, true); });
+tickerRows.addEventListener('mouseover', event => { const row = event.target.closest?.('.ticker-trigger')?.closest('tr'); if (row && !levelCard.pinned) showKeyLevelCard(row, false); });
+tickerRows.addEventListener('pointermove', event => { if (levelCard.coin && event.target.closest?.('.ticker-trigger')) resetKeyLevelCardIdleTimer(); });
+tickerRows.addEventListener('pointerdown', event => { if (levelCard.coin && event.target.closest?.('.ticker-trigger')) resetKeyLevelCardIdleTimer(); });
+tickerRows.addEventListener('focusin', event => { const row = event.target.closest?.('.ticker-trigger')?.closest('tr'); if (row) showKeyLevelCard(row, true); });
 tickerRows.addEventListener('click', event => {
-  const row = event.target.closest?.('tr');
+  const row = event.target.closest?.('.ticker-trigger')?.closest('tr');
   if (!row) return;
   showKeyLevelCard(row, true);
 });
-document.addEventListener('click', event => { if (levelCard.coin && !event.target.closest?.('#ticker-rows, #key-levels-card')) hideKeyLevelCard(); });
+document.addEventListener('click', event => { if (levelCard.coin && !event.target.closest?.('.ticker-trigger, #key-levels-card')) hideKeyLevelCard(); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') hideKeyLevelCard(); });
 if (typeof window !== 'undefined') window.addEventListener('scroll', () => { if (levelCard.coin && levelCard.row?.isConnected) positionKeyLevelCard(); }, { passive: true });
 function updateClock() {

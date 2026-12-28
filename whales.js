@@ -164,8 +164,8 @@ function whaleStoryParts(whale, period, time, session) {
   const variant = (Math.floor(time / 3600000) + parseInt(whale.address.slice(-4), 16) + (period === 'week' ? 1 : 0)) % 3;
   const window = period === 'day' ? 'daily' : 'weekly';
   let performance = accountPnl ? [
-    ` leads this sampled ${window} leaderboard with ${accountPnl} in account-wide PnL.`,
-    ` is among this scan's ${window} standouts, posting ${accountPnl} in account-wide PnL.`,
+    ` shows ${accountPnl} in account-wide ${window} PnL in this leaderboard sample.`,
+    ` stands out in this scan with ${accountPnl} in account-wide ${window} PnL.`,
     ` put up ${accountPnl} in account-wide ${window} PnL, making this wallet a sampled leaderboard standout.`
   ][variant] : ' holds an open position on Hyperliquid.';
   const otherPeriod = period === 'day' ? 'week' : 'day';
@@ -202,8 +202,13 @@ function whaleStoryParts(whale, period, time, session) {
   }
   if (position.leverage >= 10) {
     positionText += ` Risk flag: ${position.leverage}x leverage magnifies gains and losses against margin.`;
-  } else if (position.value >= 1000000) {
+  }
+  if (position.value >= 1000000) {
     positionText += ` Scale matters: ${value} notional is open exposure, not a realized trade.`;
+  } else if (position.pnl > 0 && share >= 1) {
+    positionText += ` The unrealized gain is meaningful relative to this position's notional, but could change with the market.`;
+  } else if (position.pnl > 0 && Number.isFinite(share)) {
+    positionText += ' The account-wide leaderboard PnL may reflect more than this position.';
   }
   if (position.entry > 0 && position.liquidation > 0) {
     const bufferPct = position.size > 0 && position.liquidation < position.entry
@@ -224,8 +229,9 @@ function whaleStoryParts(whale, period, time, session) {
         ? (position.liquidation - position.entry) / position.entry * 100 : null
     : null;
   const storyLead = position.leverage >= 10 || Number.isFinite(liquidationBuffer) && liquidationBuffer <= 5 ? 'Risk watch'
-    : position.pnl < 0 ? 'Open-position caution'
-      : whale.day > 0 && whale.week > 0 ? 'Two-window standout' : 'Leaderboard standout';
+    : position.pnl < 0 ? 'Open-position caution' : position.pnl >= 1000000 ? 'Seven-figure open gain'
+      : position.value >= 10000000 ? 'Large-position watch'
+        : whale.day > 0 && whale.week > 0 ? 'Two-window standout' : 'Leaderboard standout';
   const details = [entry && `Average entry: ${entry}`, liquidation && `Estimated liquidation: ${liquidation}`].filter(Boolean).join('\n');
   const profileUrl = `https://hyperdash.com/address/${whale.address}?ref=cr2140`;
   return { address, storyLead, performance, positionText, details, profileUrl };
