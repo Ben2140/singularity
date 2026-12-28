@@ -25,10 +25,13 @@ function shareSnapshot(kind, now = Date.now()) {
       .map(item => ({ coin: item.coin, price: price(item.record.price), change: percent(item.record.change).text }));
     return { kind, session: session.name, time: now, rows };
   }
-  const rows = liqState.rows.filter(row => !row.imminent && liqIsTop(row.coin))
-    .slice(0, 6).map(row => ({ coin: row.coin, side: row.side, notional: liqAmount(row.notional),
-      price: liqPrice(row.price), exchange: row.exchange, time: row.time }));
-  const recent = rows.filter(row => row.time >= session.start && row.time <= now && now - row.time <= LIQ_VOL_WINDOW_MS);
+  const rows = liqState.rows.filter(row => liqIsTop(row.coin))
+    .slice(0, LIQ_LIMIT).map(row => ({ coin: row.coin, side: row.side, notional: liqAmount(row.notional),
+      price: row.imminent ? liqPrice(row.liquidationPrice, 4) : liqPrice(row.price),
+      imminent: !!row.imminent, distance: row.imminent ? Number(row.distance.toFixed(2)) : null,
+      exchange: LIQ_EXCHANGES[row.exchange].label, time: row.time,
+      keyLevel: row.keyLevel || '', levelDirection: row.keyLevel ? liqLevelDirection(row.keyLevel) : null, rsi: liqRsiText(row.rsi) }));
+  const recent = rows.filter(row => !row.imminent && row.time >= session.start && row.time <= now && now - row.time <= LIQ_VOL_WINDOW_MS).slice(0, 6);
   const volatility = liqVolatility(liqLog.filter(row => liqIsTop(row.coin)), now);
   return { kind, session: session.name, time: now, rows, recent, volatility: liqVolatilityText(volatility),
     volatilitySide: volatility.side, high: volatility.level === 'HIGH' };
@@ -43,24 +46,63 @@ function shareFit(ctx, text, maxWidth) {
   while (value.length > 1 && ctx.measureText(value).width > maxWidth) value = value.slice(0, -1);
   return value === String(text) ? value : `${value.slice(0, -1)}…`;
 }
+function shareWrap(ctx, text, maxWidth) {
+  const lines = [];
+  let line = '';
+  for (const word of text.split(/\s+/)) {
+    let remaining = word;
+    if (line && ctx.measureText(`${line} ${remaining}`).width <= maxWidth) {
+      line += ` ${remaining}`;
+      continue;
+    }
+    if (line) { lines.push(line); line = ''; }
+    while (remaining && ctx.measureText(remaining).width > maxWidth) {
+      let end = remaining.length;
+      while (end > 1 && ctx.measureText(remaining.slice(0, end)).width > maxWidth) end--;
+      lines.push(remaining.slice(0, end));
+      remaining = remaining.slice(end);
+    }
+    line = remaining;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+function liquidationShareLayout(ctx, rows) {
+  return rows.map(row => {
+    const side = row.side === 'LONG' ? 'Long' : 'Short';
+    const color = row.side === 'LONG' ? '#ff8a7a' : '#c7f276';
+    const heading = row.imminent ? `IMMINENT #${row.coin} ${side} Liquidation` : `#${row.coin} Liquidated ${side}`;
+    const details = row.imminent ? `${row.notional} · ${row.distance}% away · liq: ${row.price}` : `${row.notional} at ${row.price}`;
+    const level = row.keyLevel ? `${row.keyLevel}${row.rsi ? ` (${row.rsi})` : ''}` : row.rsi;
+    const entries = [
+      { text: heading, font: 'bold 25px sans-serif', color: '#dce7dc' },
+      { text: details, font: '23px sans-serif', color },
+      ...(level ? [{ text: level, font: '21px sans-serif', color: '#f4c96b', levelDirection: row.keyLevel ? row.levelDirection || 'mixed' : null }] : []),
+      { text: `${row.exchange} · ${shareTime(row.time)}`, font: '19px sans-serif', color: '#a7b8aa' }
+    ];
+    const lines = entries.flatMap(entry => {
+      ctx.font = entry.font;
+      return shareWrap(ctx, entry.text, 1040).map((text, index) => ({ ...entry, text, continuation: index > 0 }));
+    });
+    return { color, lines };
+  });
+}
 function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
   if (canvas.width !== SHARE_WIDTH) canvas.width = SHARE_WIDTH;
-  if (canvas.height !== SHARE_HEIGHT) canvas.height = SHARE_HEIGHT;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is unavailable');
+  const layout = snapshot.kind === 'liquidations' ? liquidationShareLayout(ctx, snapshot.rows) : [];
+  const height = snapshot.kind === 'markets' ? SHARE_HEIGHT
+    : Math.max(SHARE_HEIGHT, 250 + layout.reduce((sum, row) => sum + row.lines.length * 31 + 24, 0) + 60);
+  if (canvas.height !== height) canvas.height = height;
   ctx.fillStyle = '#091710';
-  ctx.fillRect(0, 0, SHARE_WIDTH, SHARE_HEIGHT);
-  if (snapshot.kind !== 'markets') {
-    ctx.fillStyle = '#c7f276';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText('PERPROP.TRADE', 56, 55);
-  }
+  ctx.fillRect(0, 0, SHARE_WIDTH, height);
   ctx.fillStyle = '#a7b8aa';
   ctx.font = '20px sans-serif';
   ctx.fillText(`SNAPSHOT · ${snapshot.session.toUpperCase()} SESSION · ${shareTime(snapshot.time)}`, 56, 91);
   ctx.fillStyle = '#f0f7ec';
   ctx.font = 'bold 44px sans-serif';
-  ctx.fillText(snapshot.kind === 'markets' ? 'Top Tickers from cryptoS to Stocks' : 'LIQUIDATION SNAPSHOT', 56, 150);
+  ctx.fillText(snapshot.kind === 'markets' ? 'Top Tickers from cryptoS to Stocks' : 'Top Liquidations from cryptoS to Stocks', 56, 150);
   ctx.font = '19px sans-serif';
   ctx.fillStyle = '#a7b8aa';
   if (snapshot.kind === 'markets') {
@@ -74,8 +116,9 @@ function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
   }
   const rows = snapshot.rows.slice(0, count);
   if (!rows.length) {
-    ctx.fillText(snapshot.kind === 'markets' ? 'No ticker data available' : 'No confirmed matching liquidations available', 56, 265);
+    ctx.fillText(snapshot.kind === 'markets' ? 'No ticker data available' : 'No matching liquidations available', 56, 265);
   }
+  let liquidationY = 236;
   rows.forEach((row, i) => {
     if (snapshot.kind === 'markets') {
       const x = 56 + Math.floor(i / 5) * 555, y = 239 + (i % 5) * 66;
@@ -87,33 +130,32 @@ function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
       ctx.fillStyle = row.change.startsWith('-') ? '#ff858a' : '#c7f276';
       ctx.fillText(shareFit(ctx, row.change, 100), x + 400, y);
     } else {
-      const y = 236 + i * 58;
-      const color = row.side === 'LONG' ? '#ff8a7a' : '#c7f276';
+      const { color, lines } = layout[i];
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(64, y - 8, 7, 0, 2 * Math.PI);
+      ctx.arc(64, liquidationY - 8, 7, 0, 2 * Math.PI);
       ctx.fill();
-      ctx.font = 'bold 23px sans-serif';
-      const prefix = shareFit(ctx, `#${row.coin} Liquidated ${row.side === 'LONG' ? 'Long' : 'Short'}: ${row.notional} at `, 780 - ctx.measureText(row.price).width);
-      ctx.fillStyle = '#dce7dc';
-      ctx.fillText(prefix, 82, y);
-      ctx.fillStyle = color;
-      ctx.fillText(row.price, 82 + ctx.measureText(prefix).width, y);
-      ctx.font = '18px sans-serif';
-      ctx.fillStyle = '#c7f276';
-      const exchange = shareFit(ctx, row.exchange, 150);
-      ctx.fillText(exchange, 82, y + 23);
-      ctx.fillStyle = '#a7b8aa';
-      ctx.fillText(` · ${shareTime(row.time)}`, 82 + ctx.measureText(exchange).width, y + 23);
+      for (const line of lines) {
+        ctx.font = line.font;
+        ctx.fillStyle = line.color;
+        if (line.levelDirection && !line.continuation) {
+          ctx.fillStyle = line.levelDirection === 'High' ? '#c7f276' : line.levelDirection === 'Low' ? '#ff8a7a' : '#f4c96b';
+          ctx.fillText(line.levelDirection === 'High' ? '▲' : line.levelDirection === 'Low' ? '▼' : '◆', 82, liquidationY);
+          ctx.fillStyle = line.color;
+        }
+        ctx.fillText(line.text, line.levelDirection ? 108 : 82, liquidationY);
+        liquidationY += 31;
+      }
+      liquidationY += 24;
     }
   });
   ctx.fillStyle = '#a7b8aa';
   ctx.font = '17px sans-serif';
-  if (snapshot.kind !== 'markets') ctx.fillText('Confirmed events only · timestamps shown · not a complete market feed', 56, 585);
+  if (snapshot.kind !== 'markets') ctx.fillText('Imminent alerts are estimates · sampled events · not a complete market feed', 56, height - 45);
   ctx.fillStyle = '#c7f276';
   ctx.textAlign = 'right';
   ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('PerProp.trade', 1144, 585);
+  ctx.fillText('PerProp.trade', 1144, height - 45);
   ctx.textAlign = 'left';
 }
 function shareBlob(canvas) {

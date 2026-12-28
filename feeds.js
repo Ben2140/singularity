@@ -173,12 +173,18 @@ function makeNewsItem(item, options = {}) {
   }
   if (options.breaking) {
     const text = document.createElement('span');
-    text.textContent = headline;
+    const tail = document.createElement('span');
+    const lastWord = document.createElement('span');
+    tail.className = 'breaking-tail';
     title.title = headline;
-    title.append(text, ' · ', source);
+    tail.append(lastWord, '\u00a0·\u00a0', source);
+    title.append(text, tail);
     article.breakingHeadline = headline;
     article.breakingText = text;
+    article.breakingLastWord = lastWord;
     article.breakingTitle = title;
+    article.breakingSource = source;
+    setBreakingHeadline(article, headline);
     article.append(meta, title);
   } else {
     title.textContent = headline;
@@ -189,19 +195,29 @@ function makeNewsItem(item, options = {}) {
   }
   return article;
 }
+function setBreakingHeadline(article, value) {
+  const index = value.search(/\S+$/);
+  article.breakingText.textContent = index < 0 ? '' : value.slice(0, index);
+  article.breakingLastWord.textContent = index < 0 ? value : value.slice(index);
+}
 function fitBreakingHeadline(article) {
-  const title = article.breakingTitle, text = article.breakingText, full = article.breakingHeadline;
+  const title = article.breakingTitle, full = article.breakingHeadline, source = article.breakingSource;
   if (!title || !title.clientWidth || !title.clientHeight) return;
-  text.textContent = full;
-  if (title.scrollHeight <= title.clientHeight + 1) return;
-  let low = 0, high = full.length;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    text.textContent = `${full.slice(0, middle).trimEnd()}…`;
-    if (title.scrollHeight <= title.clientHeight + 1) low = middle;
-    else high = middle - 1;
+  source.style.marginLeft = '';
+  setBreakingHeadline(article, full);
+  const fits = () => title.scrollHeight <= title.clientHeight + 1 && title.scrollWidth <= title.clientWidth + 1;
+  if (!fits()) {
+    let low = 0, high = full.length;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      setBreakingHeadline(article, `${full.slice(0, middle).trimEnd()}…`);
+      if (fits()) low = middle;
+      else high = middle - 1;
+    }
+    setBreakingHeadline(article, `${full.slice(0, low).trimEnd()}…`);
   }
-  text.textContent = `${full.slice(0, low).trimEnd()}…`;
+  const space = Math.floor(title.getBoundingClientRect().right - source.getBoundingClientRect().right - 1);
+  if (space > 0) source.style.marginLeft = `${space}px`;
 }
 function showNewsMessage(list, text) {
   const message = document.createElement('p');

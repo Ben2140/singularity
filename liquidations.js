@@ -135,6 +135,10 @@ function liqLink(row) {
   if (exchange.referral) new URLSearchParams(exchange.referral).forEach((value, key) => url.searchParams.set(key, value));
   return url.href;
 }
+function liqLevelDirection(keyLevel) {
+  const directions = [...keyLevel.matchAll(/\b(High|Low)\b/g)].map((match) => match[1]);
+  return directions.length && directions.every((kind) => kind === directions[0]) ? directions[0] : null;
+}
 function liqRow(row, isNew) {
   const article = document.createElement('article');
   article.className = `liq-row ${row.side === 'LONG' ? 'long' : 'short'}${row.imminent ? ' imminent' : ''}${isNew ? ' new-item' : ''}`;
@@ -165,8 +169,7 @@ function liqRow(row, isNew) {
   if (level) {
     level.className = 'liq-level';
     if (row.keyLevel) {
-      const directions = [...row.keyLevel.matchAll(/\b(High|Low)\b/g)].map((match) => match[1]);
-      const direction = directions.length && directions.every((kind) => kind === directions[0]) ? directions[0] : null;
+      const direction = liqLevelDirection(row.keyLevel);
       const pin = document.createElement('span');
       pin.className = direction ? `liq-level-pin ${direction.toLowerCase()}` : 'liq-level-pin';
       pin.textContent = direction === 'High' ? '▲' : direction === 'Low' ? '▼' : '📌';
