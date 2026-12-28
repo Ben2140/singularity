@@ -6,10 +6,14 @@ const shareDialog = document.querySelector('#share-dialog');
 const shareStatus = document.querySelector('#share-status');
 const sharePreview = document.querySelector('#share-preview');
 const shareFile = document.querySelector('#share-file');
+const shareX = document.querySelector('#share-x');
+const shareTelegram = document.querySelector('#share-telegram');
 const shareDownload = document.querySelector('#share-download');
 const shareVideo = document.querySelector('#share-video');
 const shareVideoDownload = document.querySelector('#share-download-video');
+const shareVideoReady = document.querySelector('#share-video-ready');
 let shareMedia = null, shareImage = null, shareVideoMedia = null, sharePreviewUrl = null, shareGeneration = 0;
+let shareCaption = '', preparedVideo = null;
 
 function shareTime(time) {
   return new Date(time).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
@@ -19,7 +23,7 @@ function shareSnapshot(kind, now = Date.now()) {
   if (kind === 'markets') {
     const rows = currentMarketTopAssets.map(coin => latestItems.get(coin)).filter(Boolean)
       .map(item => ({ coin: item.coin, price: price(item.record.price), change: percent(item.record.change).text }));
-    return { kind, session: session.name, time: now, rows, status: document.querySelector('#connection-state').textContent };
+    return { kind, session: session.name, time: now, rows };
   }
   const rows = liqState.rows.filter(row => !row.imminent && liqIsTop(row.coin))
     .slice(0, 6).map(row => ({ coin: row.coin, side: row.side, notional: liqAmount(row.notional),
@@ -28,6 +32,11 @@ function shareSnapshot(kind, now = Date.now()) {
   const volatility = liqVolatility(liqLog.filter(row => liqIsTop(row.coin)), now);
   return { kind, session: session.name, time: now, rows, recent, volatility: liqVolatilityText(volatility),
     volatilitySide: volatility.side, high: volatility.level === 'HIGH' };
+}
+function shareText(snapshot) {
+  const tickers = [...new Set(snapshot.rows.map(row => `$${row.coin}`))].join(' ');
+  const heading = snapshot.kind === 'markets' ? `Top Tickers with ${snapshot.session} Session` : 'Liquidations from Top Tickers';
+  return tickers ? `${heading}: ${tickers}` : heading;
 }
 function shareFit(ctx, text, maxWidth) {
   let value = String(text);
@@ -41,19 +50,21 @@ function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
   if (!ctx) throw new Error('Canvas is unavailable');
   ctx.fillStyle = '#091710';
   ctx.fillRect(0, 0, SHARE_WIDTH, SHARE_HEIGHT);
-  ctx.fillStyle = '#c7f276';
-  ctx.font = 'bold 24px sans-serif';
-  ctx.fillText('PERPROP.TRADE', 56, 55);
+  if (snapshot.kind !== 'markets') {
+    ctx.fillStyle = '#c7f276';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('PERPROP.TRADE', 56, 55);
+  }
   ctx.fillStyle = '#a7b8aa';
   ctx.font = '20px sans-serif';
   ctx.fillText(`SNAPSHOT · ${snapshot.session.toUpperCase()} SESSION · ${shareTime(snapshot.time)}`, 56, 91);
   ctx.fillStyle = '#f0f7ec';
   ctx.font = 'bold 44px sans-serif';
-  ctx.fillText(snapshot.kind === 'markets' ? 'TOP TICKERS' : 'LIQUIDATION SNAPSHOT', 56, 150);
+  ctx.fillText(snapshot.kind === 'markets' ? 'Top Tickers from cryptoS to Stocks' : 'LIQUIDATION SNAPSHOT', 56, 150);
   ctx.font = '19px sans-serif';
   ctx.fillStyle = '#a7b8aa';
   if (snapshot.kind === 'markets') {
-    ctx.fillText(shareFit(ctx, `15-minute trade ranking · ${snapshot.status}`, 1088), 56, 184);
+    ctx.fillText('15-minute trade ranking', 56, 184);
   } else {
     ctx.fillStyle = snapshot.volatilitySide === 'LONG' ? '#ff8a7a' : snapshot.volatilitySide === 'SHORT' ? '#c7f276' : '#a7b8aa';
     const label = shareFit(ctx, snapshot.volatility, 600);
@@ -98,7 +109,7 @@ function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
   });
   ctx.fillStyle = '#a7b8aa';
   ctx.font = '17px sans-serif';
-  ctx.fillText(snapshot.kind === 'markets' ? 'Sampled markets · prices and rankings may be stale' : 'Confirmed events only · timestamps shown · not a complete market feed', 56, 585);
+  if (snapshot.kind !== 'markets') ctx.fillText('Confirmed events only · timestamps shown · not a complete market feed', 56, 585);
   ctx.fillStyle = '#c7f276';
   ctx.textAlign = 'right';
   ctx.font = 'bold 22px sans-serif';
@@ -113,23 +124,26 @@ function shareSetMedia(blob, filename, kind) {
   if (kind === 'image') shareImage = shareMedia;
   else { shareVideoMedia = shareMedia; shareVideoDownload.hidden = false; }
   shareFile.disabled = false;
+  shareX.disabled = false;
+  shareTelegram.disabled = false;
   shareDownload.disabled = false;
 }
-async function openShare(kind) {
-  const generation = ++shareGeneration, snapshot = shareSnapshot(kind);
+async function openShare(kind, prepared = null) {
+  const generation = ++shareGeneration, snapshot = prepared ? prepared.snapshot : shareSnapshot(kind);
   shareMedia = null;
   shareImage = null;
   shareVideoMedia = null;
   shareFile.disabled = true;
+  shareX.disabled = true;
+  shareTelegram.disabled = true;
   shareDownload.disabled = true;
   shareVideo.hidden = true;
   shareVideoDownload.hidden = true;
   shareStatus.textContent = 'Preparing image…';
   document.querySelector('#share-title').textContent = kind === 'markets' ? 'Share markets' : 'Share liquidations';
-  const text = kind === 'markets' ? `Top tickers: ${snapshot.rows.map(row => `$${row.coin}`).join(' ')} · ${snapshot.session} session`
-    : `${snapshot.volatility} · ${snapshot.session} session · sampled liquidations`;
-  document.querySelector('#share-x').href = `https://x.com/intent/post?${new URLSearchParams({ text, url: SHARE_SITE })}`;
-  document.querySelector('#share-telegram').href = `https://t.me/share/url?${new URLSearchParams({ text, url: SHARE_SITE })}`;
+  shareCaption = shareText(snapshot);
+  document.querySelector('#share-x-text').href = `https://x.com/intent/post?${new URLSearchParams({ text: shareCaption, url: SHARE_SITE })}`;
+  document.querySelector('#share-telegram-text').href = `https://t.me/share/url?${new URLSearchParams({ text: shareCaption, url: SHARE_SITE })}`;
   shareDialog.showModal();
   try {
     const canvas = document.createElement('canvas');
@@ -140,10 +154,11 @@ async function openShare(kind) {
     sharePreviewUrl = URL.createObjectURL(blob);
     sharePreview.src = sharePreviewUrl;
     shareSetMedia(blob, `perprop-${kind}.png`, 'image');
+    if (prepared) shareSetMedia(prepared.blob, prepared.filename, 'video');
     shareVideo.hidden = kind !== 'liquidations';
     shareVideo.disabled = !snapshot.high || !snapshot.recent.length;
     shareVideo.textContent = 'Create video';
-    shareStatus.textContent = kind === 'liquidations' && !snapshot.high ? 'Video is available during high volatility.'
+    shareStatus.textContent = prepared ? 'Prepared video ready to share.' : kind === 'liquidations' && !snapshot.high ? 'Video is available during high volatility.'
       : kind === 'liquidations' && !snapshot.recent.length ? 'No recent confirmed events in this session for a video.'
         : 'Image ready. Data is a snapshot, not a live feed.';
     shareVideo.onclick = () => createShareVideo(snapshot, generation);
@@ -191,7 +206,14 @@ async function createShareVideo(snapshot, generation) {
   try {
     const blob = await recordShareVideo(snapshot);
     if (generation !== shareGeneration) return;
-    shareSetMedia(blob, `perprop-liquidations.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, 'video');
+    const videoSnapshot = { ...snapshot, rows: snapshot.recent };
+    const filename = `perprop-liquidations.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
+    preparedVideo = { blob, filename, snapshot: videoSnapshot };
+    shareVideoReady.hidden = false;
+    shareCaption = shareText(videoSnapshot);
+    document.querySelector('#share-x-text').href = `https://x.com/intent/post?${new URLSearchParams({ text: shareCaption, url: SHARE_SITE })}`;
+    document.querySelector('#share-telegram-text').href = `https://t.me/share/url?${new URLSearchParams({ text: shareCaption, url: SHARE_SITE })}`;
+    shareSetMedia(blob, filename, 'video');
     shareStatus.textContent = 'Video ready. Share file now shares the video; the image and video can both be downloaded.';
   } catch (error) {
     console.warn('Share video unavailable', error);
@@ -202,6 +224,7 @@ async function createShareVideo(snapshot, generation) {
 }
 document.querySelector('#share-markets').addEventListener('click', () => openShare('markets'));
 document.querySelector('#share-liquidations').addEventListener('click', () => openShare('liquidations'));
+shareVideoReady.addEventListener('click', () => { if (preparedVideo) openShare('liquidations', preparedVideo); });
 document.querySelector('#share-close').addEventListener('click', () => shareDialog.close());
 shareDialog.addEventListener('close', () => {
   if (shareDialog.open) return;
@@ -223,7 +246,7 @@ function downloadShareMedia(media) {
 }
 shareDownload.addEventListener('click', () => downloadShareMedia(shareImage));
 shareVideoDownload.addEventListener('click', () => downloadShareMedia(shareVideoMedia));
-shareFile.addEventListener('click', async () => {
+async function shareSelectedFile() {
   if (!shareMedia) return;
   if (typeof File === 'undefined' || !navigator.share || !navigator.canShare) {
     shareStatus.textContent = 'File sharing is not supported here. Download the file and attach it manually.';
@@ -235,11 +258,14 @@ shareFile.addEventListener('click', async () => {
       shareStatus.textContent = 'File sharing is not supported here. Download the file and attach it manually.';
       return;
     }
-    await navigator.share({ title: 'PerProp.trade', text: 'Market snapshot from PerProp.trade', files: [file] });
+    await navigator.share({ title: 'PerProp.trade', text: `${shareCaption}\n${SHARE_SITE}`, files: [file] });
   } catch (error) {
     if (error.name !== 'AbortError') {
       console.warn('File sharing unavailable', error);
       shareStatus.textContent = 'Could not share the file. Download it and attach it manually.';
     }
   }
-});
+}
+shareFile.addEventListener('click', shareSelectedFile);
+shareX.addEventListener('click', shareSelectedFile);
+shareTelegram.addEventListener('click', shareSelectedFile);

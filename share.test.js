@@ -55,22 +55,39 @@ function shareContext() {
   return { context, elements, element, drawn, ink, dots, revoked };
 }
 
-test('share graphics use visible top tickers and watermarks with stale data status', async () => {
+test('market sharing uses requested text and keeps the watermark', async () => {
   const { context, element, drawn, revoked } = shareContext();
   await context.openShare('markets');
   assert.equal(element('#share-dialog').open, true);
-  assert.ok(drawn.includes('PERPROP.TRADE'));
+  assert.ok(!drawn.includes('PERPROP.TRADE'));
   assert.ok(drawn.includes('PerProp.trade'));
-  assert.ok(drawn.some(text => text.includes('STALE RANKINGS')));
+  assert.ok(drawn.includes('Top Tickers from cryptoS to Stocks'));
+  assert.ok(!drawn.some(text => /STALE RANKINGS|PARTIAL DATA|Sampled markets/.test(text)));
   assert.ok(drawn.some(text => text.includes('$BTC')));
   assert.ok(drawn.some(text => text.includes('$ETH')));
-  assert.match(element('#share-x').href, /^https:\/\/x\.com\/intent\/post\?/);
-  assert.match(element('#share-telegram').href, /^https:\/\/t\.me\/share\/url\?/);
+  assert.equal(new URL(element('#share-x-text').href).searchParams.get('text'), 'Top Tickers with Europe Session: $BTC $ETH');
+  assert.equal(new URL(element('#share-telegram-text').href).searchParams.get('text'), 'Top Tickers with Europe Session: $BTC $ETH');
   assert.equal(element('#share-download').disabled, false);
   await element('#share-file').handlers.click();
   assert.match(element('#share-status').textContent, /not supported/);
   element('#share-dialog').close();
   assert.deepEqual(revoked, ['blob:share-preview']);
+});
+
+test('native shares include image and caption for each platform', async () => {
+  const { context, element } = shareContext();
+  const sent = [];
+  context.File = class extends Blob { constructor(parts, name, options) { super(parts, options); this.name = name; } };
+  context.navigator.canShare = ({ files }) => files.length === 1;
+  context.navigator.share = async data => sent.push(data);
+  await context.openShare('liquidations');
+  await element('#share-x').handlers.click();
+  await element('#share-telegram').handlers.click();
+  assert.equal(sent.length, 2);
+  for (const data of sent) {
+    assert.equal(data.files[0].name, 'perprop-liquidations.png');
+    assert.equal(data.text, 'Liquidations from Top Tickers: $BTC $ETH\nhttps://perprop.trade/');
+  }
 });
 
 test('liquidation video uses confirmed recent events from all exchanges in the current session', () => {
@@ -122,6 +139,40 @@ test('high-volatility video records watermarked frames and stops its stream', as
   assert.equal(stopped, true);
   assert.ok(drawn.filter(text => text === 'PerProp.trade').length >= 2, 'watermark appears in recorded frames');
   assert.deepEqual(dots, ['#ff8a7a', '#c7f276'], 'video frames use the same event colors');
+});
+
+test('prepared video persists behind the video icon and shares matching caption', async () => {
+  const { context, element } = shareContext();
+  let interval, now = 200000, sent;
+  context.Date = class extends Date { static now() { return now; } };
+  context.setInterval = fn => { interval = fn; return 1; };
+  const createElement = context.document.createElement;
+  context.document.createElement = tag => {
+    const node = createElement(tag);
+    if (tag === 'canvas') node.captureStream = () => ({ getTracks: () => [{ stop() {} }] });
+    return node;
+  };
+  context.MediaRecorder = class {
+    static isTypeSupported() { return true; }
+    constructor(stream, options) { this.mimeType = options.mimeType; }
+    start() {}
+    stop() { this.ondataavailable({ data: new Blob(['video']) }); this.onstop(); }
+  };
+  context.File = class extends Blob { constructor(parts, name, options) { super(parts, options); this.name = name; } };
+  context.navigator.canShare = () => true;
+  context.navigator.share = async data => { sent = data; };
+  await context.openShare('liquidations');
+  const creation = element('#share-video').onclick();
+  now += 5000;
+  interval();
+  await creation;
+  assert.equal(element('#share-video-ready').hidden, false);
+  element('#share-dialog').close();
+  await element('#share-video-ready').handlers.click();
+  await new Promise(setImmediate);
+  await element('#share-file').handlers.click();
+  assert.equal(sent.files[0].name, 'perprop-liquidations.webm');
+  assert.equal(sent.text, 'Liquidations from Top Tickers: $BTC $ETH\nhttps://perprop.trade/');
 });
 
 test('video creation is disabled without high volatility', async () => {

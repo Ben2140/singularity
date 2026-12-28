@@ -160,7 +160,7 @@ function makeNewsItem(item, options = {}) {
   const separator = fullTitle.lastIndexOf(' - ');
   const suffix = separator >= 0 ? fullTitle.slice(separator + 3) : '';
   const sourceName = textOnly((options.source === 'Google News' && (item.author || suffix)) || options.source || item.author || suffix || 'Financial media');
-  title.textContent = suffix && suffix.toLowerCase() === sourceName.toLowerCase()
+  const headline = suffix && suffix.toLowerCase() === sourceName.toLowerCase()
     ? fullTitle.slice(0, separator) : fullTitle;
   const link = safeLink(item.link, options.hosts || ['news.google.com']);
   const source = document.createElement(link ? 'a' : 'span');
@@ -171,11 +171,37 @@ function makeNewsItem(item, options = {}) {
     source.target = '_blank';
     source.rel = 'noopener noreferrer';
   }
-  const sourceRow = document.createElement('div');
-  sourceRow.className = 'headline-source';
-  sourceRow.append(source);
-  article.append(meta, title, sourceRow);
+  if (options.breaking) {
+    const text = document.createElement('span');
+    text.textContent = headline;
+    title.title = headline;
+    title.append(text, ' · ', source);
+    article.breakingHeadline = headline;
+    article.breakingText = text;
+    article.breakingTitle = title;
+    article.append(meta, title);
+  } else {
+    title.textContent = headline;
+    const sourceRow = document.createElement('div');
+    sourceRow.className = 'headline-source';
+    sourceRow.append(source);
+    article.append(meta, title, sourceRow);
+  }
   return article;
+}
+function fitBreakingHeadline(article) {
+  const title = article.breakingTitle, text = article.breakingText, full = article.breakingHeadline;
+  if (!title || !title.clientWidth || !title.clientHeight) return;
+  text.textContent = full;
+  if (title.scrollHeight <= title.clientHeight + 1) return;
+  let low = 0, high = full.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    text.textContent = `${full.slice(0, middle).trimEnd()}…`;
+    if (title.scrollHeight <= title.clientHeight + 1) low = middle;
+    else high = middle - 1;
+  }
+  text.textContent = `${full.slice(0, low).trimEnd()}…`;
 }
 function showNewsMessage(list, text) {
   const message = document.createElement('p');
@@ -297,6 +323,7 @@ function renderBreaking(entries) {
   }
   breakingNodes = next;
   list.replaceChildren(...next.values());
+  next.forEach(fitBreakingHeadline);
 }
 function restoreBreaking() {
   const cached = feedCache.read('wickbreaker-breaking-v1');
@@ -333,6 +360,12 @@ async function loadBreaking() {
   const note = loaded.length < results.length ? ` · ${loaded.length}/${results.length} sources` : '';
   $feeds('#breaking-updated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${note}`;
 }
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => breakingNodes.forEach(fitBreakingHeadline)).observe($feeds('#breaking-list'));
+} else if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => breakingNodes.forEach(fitBreakingHeadline));
+}
+if (document.fonts) document.fonts.ready.then(() => breakingNodes.forEach(fitBreakingHeadline));
 restoreMarketNews();
 restoreBreaking();
 loadBreaking();
