@@ -9,17 +9,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=31">
+  <link rel="stylesheet" href="dashboard.css?v=32">
   <link rel="stylesheet" href="dashboard-intro.css?v=3">
   <script src="promotions.js?v=2" defer></script>
   <script src="feed-cache.js?v=2" defer></script>
   <script src="key-levels.js?v=6" defer></script>
   <script src="whales.js?v=14" defer></script>
   <script src="hyperliquid.js?v=30" defer></script>
-  <script src="feeds.js?v=22" defer></script>
+  <script src="feeds.js?v=23" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
   <script src="liquidations.js?v=19" defer></script>
-  <script src="share.js?v=3" defer></script>
+  <script src="share.js?v=4" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -66,7 +66,7 @@
 
         <section class="panel liquidation-panel" aria-labelledby="liquidations-title">
           <header class="panel-header">
-            <div><p class="panel-kicker"><span>02</span> THE SQUEEZE</p><div class="panel-title"><h2 id="liquidations-title">Liquidations</h2><button type="button" class="panel-share" id="share-liquidations" aria-label="Share liquidations" title="Share liquidations"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg></button></div></div>
+            <div><p class="panel-kicker"><span>02</span> THE SQUEEZE</p><div class="panel-title"><h2 id="liquidations-title">Liquidations</h2><button type="button" class="panel-share" id="share-liquidations" aria-label="Share liquidations" title="Share liquidations"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg></button><button type="button" class="panel-share" id="share-video-ready" aria-label="Share prepared liquidation video" title="Prepared liquidation video ready to share" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg></button></div></div>
             <div class="badge social-badge"><span id="flow-state">CONNECTING</span></div>
           </header>
           <div class="feed-heading"><span id="market-session" title="Approximate market session, fixed UTC boundaries"></span><span id="liq-volatility">LOW VOLATILITY</span></div>
@@ -112,10 +112,10 @@
       <button type="button" id="share-download">Download image</button>
       <button type="button" id="share-video" hidden>Create video</button>
       <button type="button" id="share-download-video" hidden>Download video</button>
-      <a id="share-x" target="_blank" rel="noopener noreferrer">Post on X ↗</a>
-      <a id="share-telegram" target="_blank" rel="noopener noreferrer">Telegram ↗</a>
+      <button type="button" id="share-x">Share to X</button>
+      <button type="button" id="share-telegram">Share to Telegram</button>
     </div>
-    <p class="share-note">X and Telegram links share text and the site link. Download the image or video and attach it manually, or use Share file where supported.</p>
+    <p class="share-note">Choose X or Telegram in the device share sheet. Some apps may omit the caption. If file sharing is unavailable, download and attach the file manually. Text-only links: <a id="share-x-text" target="_blank" rel="noopener noreferrer">X</a> · <a id="share-telegram-text" target="_blank" rel="noopener noreferrer">Telegram</a>.</p>
   </dialog>
 </body>
 </html>
