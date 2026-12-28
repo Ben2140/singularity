@@ -9,16 +9,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=29">
+  <link rel="stylesheet" href="dashboard.css?v=30">
   <link rel="stylesheet" href="dashboard-intro.css?v=3">
   <script src="promotions.js?v=2" defer></script>
   <script src="feed-cache.js?v=2" defer></script>
   <script src="key-levels.js?v=6" defer></script>
-  <script src="whales.js?v=13" defer></script>
-  <script src="hyperliquid.js?v=29" defer></script>
+  <script src="whales.js?v=14" defer></script>
+  <script src="hyperliquid.js?v=30" defer></script>
   <script src="feeds.js?v=22" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
   <script src="liquidations.js?v=18" defer></script>
+  <script src="share.js?v=1" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -56,6 +57,7 @@
             <div class="badge"><span class="market-dot" id="market-live-dot"></span> <span id="connection-state">CONNECTING</span></div>
           </header>
           <p class="panel-description">Top cryptoS and Stocks perpetual markets, ranked by trades in the last 15 mins.</p>
+          <button type="button" class="panel-share" id="share-markets">Share markets ↗</button>
           <div class="table-wrap">
             <table><thead><tr><th scope="col">ASSET</th><th scope="col" class="right">PRICE</th><th scope="col" class="right">24H %</th></tr></thead><tbody id="ticker-rows"></tbody></table>
             <p class="live-empty" id="market-loading">Loading exchange candles…</p>
@@ -68,6 +70,7 @@
             <div><p class="panel-kicker"><span>02</span> THE SQUEEZE</p><h2 id="liquidations-title">Liquidations <span>↗</span></h2></div>
             <div class="badge social-badge"><span id="flow-state">CONNECTING</span></div>
           </header>
+          <button type="button" class="panel-share" id="share-liquidations">Share liquidations ↗</button>
           <div class="social-filters" role="group" aria-label="Filter liquidations by exchange">
             <button type="button" class="liq-filter active" data-exchange="all" aria-pressed="true">ALL</button>
             <button type="button" class="liq-filter" data-exchange="Hyperliquid" aria-pressed="false">HYPERLIQUID</button>
@@ -108,5 +111,19 @@
     </main>
     <footer><span>✳ Perps &lt;&gt; Props <span class="muted">/ THE MARKET IN FOCUS</span></span><span>READ-ONLY · NOT FINANCIAL ADVICE</span></footer>
   </div>
+  <dialog id="share-dialog" aria-labelledby="share-title">
+    <div class="share-heading"><h2 id="share-title">Share snapshot</h2><button type="button" id="share-close" aria-label="Close sharing">×</button></div>
+    <p id="share-status" role="status"></p>
+    <img id="share-preview" alt="Preview of watermarked share graphic">
+    <div class="share-actions">
+      <button type="button" id="share-file">Share file</button>
+      <button type="button" id="share-download">Download image</button>
+      <button type="button" id="share-video" hidden>Create video</button>
+      <button type="button" id="share-download-video" hidden>Download video</button>
+      <a id="share-x" target="_blank" rel="noopener noreferrer">Post on X ↗</a>
+      <a id="share-telegram" target="_blank" rel="noopener noreferrer">Telegram ↗</a>
+    </div>
+    <p class="share-note">X and Telegram links share text and the site link. Download the image or video and attach it manually, or use Share file where supported.</p>
+  </dialog>
 </body>
 </html>

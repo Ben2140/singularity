@@ -10,9 +10,9 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=29"/);
+  assert.match(html, /src="hyperliquid\.js\?v=30"/);
   assert.match(html, /src="key-levels\.js\?v=6"/);
-  assert.match(html, /src="whales\.js\?v=13"/);
+  assert.match(html, /src="whales\.js\?v=14"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
   assert.match(html, /src="feeds\.js\?v=22"/);
   assert.match(html, /src="liquidations\.js\?v=18"/);
@@ -85,6 +85,7 @@ test('combines completed one-minute candles and makes partial results explicit',
   vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
   await new Promise(setImmediate);
   assert.match(element('#ticker-rows').innerHTML, /BTC/);
+  assert.match(element('#ticker-rows').innerHTML, /<button type="button" class="asset ticker-trigger" aria-label="Show BTC key levels and wallets">/);
   assert.match(element('#ticker-rows').innerHTML, /ETH/);
   assert.doesNotMatch(element('#ticker-rows').innerHTML, /xyz:/);
   assert.match(element('#ticker-rows').innerHTML, /class="right mono change-cell down">-6\.25%<\/td>/, 'builder and Binance TSLA are combined and show 24h change');
@@ -287,6 +288,27 @@ test('desktop hover card opens in liquidations and dismisses after ten seconds i
   assert.equal(timer.delay, 10000);
   timer.callback();
   assert.equal(card.hidden, true);
+});
+
+test('only ticker buttons open market details on hover, focus and click', () => {
+  const elements = new Map(), handlers = {};
+  const element = selector => {
+    if (!elements.has(selector)) elements.set(selector, { textContent: '', innerHTML: '', classList: { toggle() {} },
+      addEventListener(name, callback) { if (selector === '#ticker-rows') handlers[name] = callback; }, querySelectorAll: () => [] });
+    return elements.get(selector);
+  };
+  const context = vm.createContext({ document: { querySelector: element, addEventListener() {} }, fetch: () => new Promise(() => {}),
+    AbortSignal, console, setInterval() {} });
+  vm.runInContext(fs.readFileSync(require.resolve('./hyperliquid.js'), 'utf8'), context);
+  vm.runInContext('var opens = []; showKeyLevelCard = (row, pinned) => opens.push([row.dataset.coin, pinned]);', context);
+  const row = { dataset: { coin: 'BTC' } };
+  const ticker = { closest: selector => selector === 'tr' ? row : null };
+  const onTicker = { target: { closest: selector => selector === '.ticker-trigger' ? ticker : null } };
+  const onPrice = { target: { closest: () => null } };
+  for (const event of ['mouseover', 'focusin', 'click']) handlers[event](onPrice);
+  assert.equal(vm.runInContext('opens.length', context), 0);
+  for (const event of ['mouseover', 'focusin', 'click']) handlers[event](onTicker);
+  assert.equal(vm.runInContext('JSON.stringify(opens)', context), '[["BTC",false],["BTC",true],["BTC",true]]');
 });
 
 test('market card hides unmatched whales and copies a linked trader story', async () => {

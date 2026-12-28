@@ -30,7 +30,7 @@ test('whale sample uses the most profitable daily and weekly leaderboard account
   assert.equal(findWhale(sample, 'SOL', 'day'), null);
   assert.equal(findWhale({ accounts: [sample.accounts[0]] }, 'BTC', 'day'), null, 'losing positions are not highlighted');
   const story = whaleStory(findWhale(sample, 'BTC', 'week'), 'week', Date.UTC(2026, 0, 1));
-  assert.match(story, /weekly leaderboard with \$300 in account-wide PnL/);
+  assert.match(story, /\$300 in account-wide weekly PnL/);
   assert.match(story, /short/);
   assert.match(story, /3 \$BTC \(\$750\).*?\$25 in unrealized profit/);
   assert.doesNotMatch(story, /Leaderboard checked:|2026-01-01T/);
@@ -78,6 +78,12 @@ test('stories use the other account window and position-specific context without
   assert.doesNotMatch(missing, /weekly account|of position value/);
   const modest = whaleStory({ ...trader, position: { ...trader.position, pnl: 0.001 } }, 'day', 0);
   assert.match(modest, /gain is small relative to its size: less than 0\.01%/);
+  assert.match(modest, /may reflect more than this position/);
+  const largeGain = whaleStory({ ...trader, position: { ...trader.position, value: 5000000, pnl: 1000000 } }, 'day', 0, 'US');
+  assert.match(largeGain, /^Seven-figure open gain/);
+  assert.match(largeGain, /unrealized profit/);
+  const largePosition = whaleStory({ ...trader, position: { ...trader.position, value: 10000000 } }, 'day', 0, 'Europe');
+  assert.match(largePosition, /^Large-position watch/);
 });
 
 test('whale stories describe losses, entry prices and missing values without inventing history', () => {
@@ -137,7 +143,7 @@ test('session stories distinguish scan context and adapt to the actual position'
   }
   const leveraged = whaleStory({ ...trader, position: { ...trader.position, leverage: 10 } }, 'day', 0, 'US');
   assert.match(leveraged, /Risk flag: 10x leverage magnifies gains and losses against margin/);
-  assert.doesNotMatch(leveraged, /Scale matters/);
+  assert.match(leveraged, /Scale matters: \$2M notional is open exposure/);
   const unknown = whaleStory(trader, 'day', 0, 'unknown');
   assert.doesNotMatch(unknown, /unknown session/);
   const narrow = whaleStory({ ...trader, position: { ...trader.position, value: 50000, entry: 100, liquidation: 97 } }, 'day', 0, 'Europe');
