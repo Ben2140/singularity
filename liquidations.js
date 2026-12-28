@@ -15,7 +15,6 @@ const LIQ_HL_INFO = 'https://api.hyperliquid.xyz/info';
 const liqDom = (selector) => document.querySelector(selector);
 const liqState = {
   rows: [],
-  filter: 'all',
   seen: new Set(),
   status: { Hyperliquid: 'WAITING', Bybit: 'WAITING', Bitget: 'WAITING' },
   note: '',
@@ -72,8 +71,8 @@ function parseBitgetLiquidations(payload) {
 }
 
 // Liquidation rate over the last five minutes: a single ticker or the whole market is HIGH once its count or notional crosses a threshold.
-function liqVolatility(log, now = Date.now(), exchange = 'all') {
-  const recent = log.filter((entry) => now - entry.time <= LIQ_VOL_WINDOW_MS && (exchange === 'all' || entry.exchange === exchange));
+function liqVolatility(log, now = Date.now()) {
+  const recent = log.filter((entry) => now - entry.time <= LIQ_VOL_WINDOW_MS);
   const perCoin = new Map();
   for (const entry of recent) {
     const item = perCoin.get(entry.coin) || { coin: entry.coin, count: 0, notional: 0, longs: 0, shorts: 0 };
@@ -93,22 +92,22 @@ function liqVolatility(log, now = Date.now(), exchange = 'all') {
   const side = dominant && hot.longs !== hot.shorts ? hot.longs > hot.shorts ? 'LONG' : 'SHORT' : null;
   return { level: hot || marketHigh ? 'HIGH' : 'LOW', coin: dominant ? hot.coin : null, side, perMinute, count: recent.length, notional: total };
 }
-function liqVolatilityText({ level, coin } = liqVolatility(liqLog, Date.now(), liqState.filter)) {
+function liqVolatilityText({ level, coin } = liqVolatility(liqLog, Date.now())) {
   return `${level} VOLATILITY${coin ? ` ON $${coin}` : ''}`;
 }
 function liqRender(newKey) {
-  const volatility = liqVolatility(liqLog.filter((entry) => liqIsTop(entry.coin)), Date.now(), liqState.filter);
+  const volatility = liqVolatility(liqLog.filter((entry) => liqIsTop(entry.coin)), Date.now());
   const label = liqDom('#liq-volatility');
   label.textContent = liqTopAssets.size ? liqVolatilityText(volatility) : 'WAITING FOR TOP TICKERS';
   label.classList.toggle('long', volatility.side === 'LONG');
   label.classList.toggle('short', volatility.side === 'SHORT');
-  const visible = liqState.rows.filter((row) => liqIsTop(row.coin) && (liqState.filter === 'all' || row.exchange === liqState.filter)).slice(0, LIQ_LIMIT);
+  const visible = liqState.rows.filter((row) => liqIsTop(row.coin)).slice(0, LIQ_LIMIT);
   const list = liqDom('#liquidation-list');
-  const keys = JSON.stringify([liqState.filter, liqTopAssets.size > 0, ...visible.map((row) => [liqKey(row), row.keyLevel || '', row.rsi ?? null])]);
+  const keys = JSON.stringify([liqTopAssets.size > 0, ...visible.map((row) => [liqKey(row), row.keyLevel || '', row.rsi ?? null])]);
   if (keys !== renderedLiqKeys && !visible.length) {
     const empty = document.createElement('p');
     empty.className = 'live-empty';
-    empty.textContent = liqTopAssets.size ? `No top-ticker liquidations of $${LIQ_MIN_NOTIONAL.toLocaleString('en-US')} or more seen yet${liqState.filter === 'all' ? '' : ` on ${liqState.filter}`}. Listening…` : 'Waiting for Top Tickers…';
+    empty.textContent = liqTopAssets.size ? `No top-ticker liquidations of $${LIQ_MIN_NOTIONAL.toLocaleString('en-US')} or more seen yet. Listening…` : 'Waiting for Top Tickers…';
     list.replaceChildren(empty);
   } else if (keys !== renderedLiqKeys) {
     list.replaceChildren(...visible.map((row) => liqRow(row, liqKey(row) === newKey)));
@@ -153,12 +152,9 @@ function liqRow(row, isNew) {
   const price = document.createElement('span');
   price.className = 'liq-price';
   price.textContent = row.imminent ? liqPrice(row.liquidationPrice, 4) : liqPrice(row.price);
-  const content = liqState.filter === 'all' ? line : link;
-  if (liqState.filter !== 'all') link.textContent = '';
-  content.append(prefix, price);
-  if (row.imminent) content.append(')');
-  if (liqState.filter === 'all') line.append(row.imminent ? ' ' : ' on ', link);
-  else line.append(link);
+  line.append(prefix, price);
+  if (row.imminent) line.append(')');
+  line.append(row.imminent ? ' ' : ' on ', link);
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
   time.textContent = row.cached
@@ -675,14 +671,6 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => { if (document.visibilityState !== 'hidden') liqReconnectAll(60000); }, 15000);
 setInterval(() => { if (document.visibilityState !== 'hidden') liqRender(); }, 10000);
-document.querySelectorAll('.liq-filter').forEach((button) => button.addEventListener('click', () => {
-  liqState.filter = button.dataset.exchange;
-  document.querySelectorAll('.liq-filter').forEach((item) => {
-    item.classList.toggle('active', item === button);
-    item.setAttribute('aria-pressed', String(item === button));
-  });
-  liqRender();
-}));
 liqRender();
 startHyperliquid();
 startBybit();

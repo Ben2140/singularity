@@ -21,14 +21,13 @@ function shareSnapshot(kind, now = Date.now()) {
       .map(item => ({ coin: item.coin, price: price(item.record.price), change: percent(item.record.change).text }));
     return { kind, session: session.name, time: now, rows, status: document.querySelector('#connection-state').textContent };
   }
-  const rows = liqState.rows.filter(row => !row.imminent && liqIsTop(row.coin)
-    && (liqState.filter === 'all' || row.exchange === liqState.filter))
+  const rows = liqState.rows.filter(row => !row.imminent && liqIsTop(row.coin))
     .slice(0, 6).map(row => ({ coin: row.coin, side: row.side, notional: liqAmount(row.notional),
       price: liqPrice(row.price), exchange: row.exchange, time: row.time }));
   const recent = rows.filter(row => row.time >= session.start && row.time <= now && now - row.time <= LIQ_VOL_WINDOW_MS);
-  const volatility = liqVolatility(liqLog.filter(row => liqIsTop(row.coin)), now, liqState.filter);
+  const volatility = liqVolatility(liqLog.filter(row => liqIsTop(row.coin)), now);
   return { kind, session: session.name, time: now, rows, recent, volatility: liqVolatilityText(volatility),
-    high: volatility.level === 'HIGH', filter: liqState.filter };
+    volatilitySide: volatility.side, high: volatility.level === 'HIGH' };
 }
 function shareFit(ctx, text, maxWidth) {
   let value = String(text);
@@ -53,10 +52,15 @@ function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
   ctx.fillText(snapshot.kind === 'markets' ? 'TOP TICKERS' : 'LIQUIDATION SNAPSHOT', 56, 150);
   ctx.font = '19px sans-serif';
   ctx.fillStyle = '#a7b8aa';
-  const subtitle = snapshot.kind === 'markets'
-    ? `15-minute trade ranking · ${snapshot.status}`
-    : `${snapshot.volatility} · ${snapshot.filter === 'all' ? 'All exchanges' : snapshot.filter} · sampled events`;
-  ctx.fillText(shareFit(ctx, subtitle, 1088), 56, 184);
+  if (snapshot.kind === 'markets') {
+    ctx.fillText(shareFit(ctx, `15-minute trade ranking · ${snapshot.status}`, 1088), 56, 184);
+  } else {
+    ctx.fillStyle = snapshot.volatilitySide === 'LONG' ? '#ff8a7a' : snapshot.volatilitySide === 'SHORT' ? '#c7f276' : '#a7b8aa';
+    const label = shareFit(ctx, snapshot.volatility, 600);
+    ctx.fillText(label, 56, 184);
+    ctx.fillStyle = '#a7b8aa';
+    ctx.fillText(' · All exchanges · sampled events', 56 + ctx.measureText(label).width, 184);
+  }
   const rows = snapshot.rows.slice(0, count);
   if (!rows.length) {
     ctx.fillText(snapshot.kind === 'markets' ? 'No ticker data available' : 'No confirmed matching liquidations available', 56, 265);
@@ -73,12 +77,23 @@ function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
       ctx.fillText(shareFit(ctx, row.change, 100), x + 400, y);
     } else {
       const y = 236 + i * 58;
-      ctx.fillStyle = row.side === 'LONG' ? '#ff858a' : '#c7f276';
+      const color = row.side === 'LONG' ? '#ff8a7a' : '#c7f276';
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(64, y - 8, 7, 0, 2 * Math.PI);
+      ctx.fill();
       ctx.font = 'bold 23px sans-serif';
-      ctx.fillText(shareFit(ctx, `$${row.coin} ${row.side} · ${row.notional} at ${row.price}`, 780), 56, y);
-      ctx.fillStyle = '#a7b8aa';
+      const prefix = shareFit(ctx, `#${row.coin} Liquidated ${row.side === 'LONG' ? 'Long' : 'Short'}: ${row.notional} at `, 780 - ctx.measureText(row.price).width);
+      ctx.fillStyle = '#dce7dc';
+      ctx.fillText(prefix, 82, y);
+      ctx.fillStyle = color;
+      ctx.fillText(row.price, 82 + ctx.measureText(prefix).width, y);
       ctx.font = '18px sans-serif';
-      ctx.fillText(shareFit(ctx, `${row.exchange} · ${shareTime(row.time)}`, 1060), 56, y + 23);
+      ctx.fillStyle = '#c7f276';
+      const exchange = shareFit(ctx, row.exchange, 150);
+      ctx.fillText(exchange, 82, y + 23);
+      ctx.fillStyle = '#a7b8aa';
+      ctx.fillText(` · ${shareTime(row.time)}`, 82 + ctx.measureText(exchange).width, y + 23);
     }
   });
   ctx.fillStyle = '#a7b8aa';
