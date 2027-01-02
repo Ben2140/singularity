@@ -10,11 +10,11 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=32"/);
+  assert.match(html, /src="hyperliquid\.js\?v=33"/);
   assert.match(html, /src="key-levels\.js\?v=6"/);
   assert.match(html, /src="whales\.js\?v=16"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=26"/);
+  assert.match(html, /src="feeds\.js\?v=27"/);
   assert.match(html, /src="liquidations\.js\?v=21"/);
   assert.match(html, /src="share\.js\?v=7"/);
   assert.match(html, /<h2 id="market-title">Markets<\/h2><button[^>]+id="share-markets"[^>]+aria-label="Share markets"/);
@@ -560,12 +560,17 @@ test('news shows only the newest breaking tag and keeps three latest market stor
   list.clientHeight = 300;
   Object.defineProperty(list, 'scrollHeight', { get() { return this.children.filter((item) => !item.hidden).length * 100; } });
   const stories = [2, 4, 0, 3, 1].map((age) => ({
-    title: `Bitcoin story ${age}`, pubDate: new Date(now - age * 60000).toISOString()
+    title: `Bitcoin story ${age}`, pubDate: new Date(now - age * 60000).toISOString(), author: `Outlet ${age === 1 ? 0 : age}`
   }));
+  let breakingFeed = 0;
+  const breakingStory = () => {
+    const item = stories[breakingFeed++ % stories.length];
+    return [{ ...item, title: item.title.replace('Bitcoin', 'Breaking') }];
+  };
   const context = vm.createContext({
     document: { addEventListener() {}, querySelector: element, createElement: node },
     fetch: async (url) => url.includes('rss2json')
-      ? { ok: true, json: async () => ({ status: 'ok', items: decodeURIComponent(decodeURIComponent(url)).includes('when:1d') ? stories : stories.map((item) => ({ ...item, title: item.title.replace('Bitcoin', 'Breaking') })) }) }
+      ? { ok: true, json: async () => ({ status: 'ok', items: decodeURIComponent(decodeURIComponent(url)).includes('when:1d') ? stories : breakingStory() }) }
       : { ok: false, status: 500 },
     AbortSignal, URL, Intl, console, setInterval() {}
   });
@@ -575,13 +580,17 @@ test('news shows only the newest breaking tag and keeps three latest market stor
   await new Promise(setImmediate);
   await new Promise(setImmediate);
   assert.equal(list.children.length, 3);
-  assert.deepEqual(list.children.map((item) => item.children[1].textContent), ['Bitcoin story 0', 'Bitcoin story 1', 'Bitcoin story 2']);
+  assert.deepEqual(list.children.map((item) => item.children[1].textContent), ['Bitcoin story 0', 'Bitcoin story 2', 'Bitcoin story 3'], 'one story per source');
   assert.ok(list.children.every((item) => item.tagEl.textContent === ''), 'market ticker tags are absent');
   assert.ok(list.children.every((item) => !item.hidden), 'all three stories remain visible');
   assert.equal(element('#news-count').textContent, '03');
   const breaking = element('#breaking-list').children;
   assert.equal(breaking.length, 3);
   assert.deepEqual(breaking.map((item) => item.tagEl.textContent), ['BREAKING', '', '']);
+  const shown = () => element('#breaking-list').children.map((item) => item.pubDate);
+  const current = shown();
+  vm.runInContext(`feedCache.read = () => [{item: {title: 'Lagging tab story', pubDate: '${new Date(now - 7200000).toISOString()}'}, source: 'CoinDesk'}]; restoreBreaking()`, context);
+  assert.deepEqual(shown(), current, 'an older saved list does not roll stories back');
   const feed = { name: 'Decrypt', hosts: ['decrypt.co'] };
   context.renderBreaking(stories.slice(1, 4).map((item) => ({ item, feed, time: Date.parse(item.pubDate) })));
   assert.deepEqual(element('#breaking-list').children.map((item) => item.tagEl.textContent), ['BREAKING', '', '']);
