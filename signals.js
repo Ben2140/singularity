@@ -102,6 +102,9 @@ const signalCalls = new Map();
 function applySignals() {
   for (const row of document.querySelectorAll('#ticker-rows tr')) {
     const call = signalCalls.get(row.dataset.coin), cell = row.children[0];
+    row.classList.toggle('signal-row', Boolean(call));
+    row.classList.toggle('signal-pump', call?.direction === 'PUMP');
+    row.classList.toggle('signal-dump', call?.direction === 'DUMP');
     let tag = cell.querySelector('.signal-tag');
     if (!call) { tag?.remove(); continue; }
     if (!tag) {
@@ -109,7 +112,7 @@ function applySignals() {
       cell.append(tag);
     }
     tag.className = `signal-tag ${call.direction.toLowerCase()}`;
-    tag.textContent = `${call.direction === 'PUMP' ? '▲' : '▼'} ${Math.round(Math.abs(call.score) * 100)}`;
+    tag.textContent = `${call.direction === 'PUMP' ? '▲' : '▼'} ${Math.round(Math.abs(call.score) * 100)}/100`;
     tag.title = `Experimental: ${call.reasons.join(' · ')}`;
   }
 }

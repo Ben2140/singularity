@@ -14,7 +14,7 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   assert.match(html, /src="key-levels\.js\?v=6"/);
   assert.match(html, /src="whales\.js\?v=16"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=27"/);
+  assert.match(html, /src="feeds\.js\?v=28"/);
   assert.match(html, /src="liquidations\.js\?v=21"/);
   assert.match(html, /src="share\.js\?v=7"/);
   assert.match(html, /<h2 id="market-title">Markets<\/h2><button[^>]+id="share-markets"[^>]+aria-label="Share markets"/);
@@ -446,7 +446,7 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.equal(sameStory({ title: 'Bitcoin ETF inflows reach 100 million' }, { title: 'Bitcoin ETF inflows reach 200 million' }), false);
   assert.equal(sameStory({ title: 'Bitcoin rises today' }, { title: 'Bitcoin falls today' }), false);
   assert.match(decodeURIComponent(vm.runInContext("newsFeedUrl(['BTC', 'TSLA'])", context)), /Bitcoin OR Tesla when:1d/);
-  vm.runInContext("var latestItems = new Map([['BTC', {record: {change: -2}}], ['SOL', {record: {change: 8}}]])", context);
+  vm.runInContext("var latestItems = new Map([['BTC', {record: {change: 8}}], ['SOL', {record: {change: -2}}]]); tickerChanges12h = new Map([['BTC', -2], ['SOL', 8]])", context);
   const ranked = vm.runInContext(`rankMarketNews([
     {item: {title: 'Bitcoin conference opens'}, symbols: ['BTC']},
     {item: {title: 'Bitcoin surges to new high'}, symbols: ['BTC']},
@@ -454,6 +454,8 @@ test('news is filtered to top markets and breaking stories use fresh unique item
     {item: {title: 'Solana rallies after listing'}, symbols: ['SOL']}])`, context);
   assert.deepEqual(Array.from(ranked, entry => entry.item.title), ['Solana rallies after listing', 'Bitcoin falls as outflows mount',
     'Bitcoin conference opens', 'Bitcoin surges to new high'], 'headlines matching the direction of the move lead');
+  assert.ok(Math.abs(vm.runInContext('hourlyChange12h([{time: 0, open: 100}, {time: 3600000, open: 102}, {time: 12 * 3600000, open: 120}], 110, 12 * 3600000)', context) - 10) < 1e-10,
+    '12-hour move uses the hourly open at the 12-hour cutoff, not the existing 24-hour change');
   vm.runInContext('latestItems = new Map()', context);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
@@ -520,6 +522,31 @@ test('news places a safe source link below each headline', () => {
   assert.equal(breaking.children[1].children[1].children[1], '\u00a0·\u00a0');
   assert.equal(breaking.children[1].children[1].children[2].textContent, 'Reuters');
   assert.equal(breaking.children[1].children[1].children[2].href, 'https://news.google.com/story');
+});
+
+test('market headline tags show the measured 12-hour move without driver wording', () => {
+  const elements = new Map();
+  function node() {
+    return {
+      className: '', textContent: '', children: [], style: {},
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      set innerHTML(value) { this.html = value; }, get content() { return { textContent: this.html }; }
+    };
+  }
+  const context = vm.createContext({
+    document: { addEventListener() {}, querySelector: key => elements.get(key) || elements.set(key, node()).get(key), createElement: node },
+    feedCache: { read: () => null, write() {} },
+    fetch: () => new Promise(() => {}), AbortSignal, URL, Intl, console, setInterval() {}
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('./feeds.js'), 'utf8'), context);
+  vm.runInContext("latestItems = new Map([['BTC', {record: {change: -20}}]]); tickerChanges12h = new Map([['BTC', 1.25]])", context);
+  context.renderMarketNews([{ item: { title: 'Bitcoin surges after ETF approval', pubDate: new Date().toISOString(), author: 'Reuters' }, symbols: ['BTC'] }]);
+  const tag = elements.get('#news-list').children[0].tagEl;
+  assert.equal(tag.textContent, '▲ $BTC +1.25% 12H');
+  assert.doesNotMatch(tag.textContent, /POSSIBLE DRIVER|24H/);
 });
 
 test('breaking story fitting leaves room for the source and restores text when space grows', () => {
