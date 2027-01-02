@@ -4,7 +4,28 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { whaleSession, whaleCandidates, findWhale, findWhaleStories, whaleStory } = require('./whales.js');
+const { whaleSession, whaleCandidates, findWhale, findWhaleStories, whaleStory, whaleHistory } = require('./whales.js');
+
+test('trading history summarizes recent closes, hold time and daily results', () => {
+  const now = Date.UTC(2025, 0, 8, 12), hour = 3600000;
+  const fill = (coin, hoursAgo, dir, side, startPosition, sz, closedPnl = 0, oid = hoursAgo) =>
+    ({ coin, time: now - hoursAgo * hour, dir, side, startPosition: String(startPosition), sz: String(sz), px: '100', closedPnl: String(closedPnl), fee: '1', oid, crossed: true });
+  const text = whaleHistory([
+    fill('ETH', 30, 'Open Long', 'B', 0, 2),
+    fill('ETH', 28, 'Close Long', 'A', 2, 1, 51, 7),
+    fill('ETH', 28, 'Close Long', 'A', 1, 1, 51, 7),
+    fill('BTC', 5, 'Open Short', 'A', 0, 1),
+    fill('BTC', 3, 'Close Short', 'B', -1, 1, -20),
+    fill('OLD', 300, 'Close Long', 'A', 1, 1, 999),
+    { ...fill('@107', 2, 'Buy', 'B', 0, 1, 999) }
+  ], 'BTC', now);
+  assert.match(text, /intraday trader that mostly crosses the spread, median hold 2h/);
+  assert.match(text, /2 closing orders, 50% winners, \+\$77 realized after fees/, 'split fills count as one order');
+  assert.match(text, /Best close \+\$100 on \$ETH; worst -\$21 on \$BTC/);
+  assert.match(text, /Latest \$BTC move: close short at \$100, 3h ago/);
+  assert.doesNotMatch(text, /OLD|999|@107/);
+  assert.match(whaleHistory([], 'BTC', now), /No perp fills in the last 7 days/);
+});
 
 const address = number => `0x${number.toString(16).padStart(40, '0')}`;
 const row = (number, day, week) => ({

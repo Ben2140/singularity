@@ -10,13 +10,13 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=30"/);
+  assert.match(html, /src="hyperliquid\.js\?v=31"/);
   assert.match(html, /src="key-levels\.js\?v=6"/);
-  assert.match(html, /src="whales\.js\?v=14"/);
+  assert.match(html, /src="whales\.js\?v=15"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=24"/);
-  assert.match(html, /src="liquidations\.js\?v=20"/);
-  assert.match(html, /src="share\.js\?v=5"/);
+  assert.match(html, /src="feeds\.js\?v=25"/);
+  assert.match(html, /src="liquidations\.js\?v=21"/);
+  assert.match(html, /src="share\.js\?v=6"/);
   assert.match(html, /<h2 id="market-title">Markets<\/h2><button[^>]+id="share-markets"[^>]+aria-label="Share markets"/);
   assert.match(html, /<h2 id="liquidations-title">Liquidations<\/h2><button[^>]+id="share-liquidations"[^>]+aria-label="Share liquidations"/);
   assert.doesNotMatch(html, /liq-filter|Filter liquidations by exchange/);
@@ -364,18 +364,20 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   assert.equal(section.children.some(child => child.textContent === 'SMART TRADERS'), false);
   assert.equal(section.children.filter(child => child.className === 'whale-row').length, 1, 'only matching periods are shown');
   const whaleRow = section.children.find(child => child.className === 'whale-row');
-  const link = whaleRow.children[0].children[1];
+  assert.equal(whaleRow.children[0].className, 'whale-pnl');
+  assert.deepEqual(whaleRow.children[0].children.map(chip => chip.textContent), ['Daily PnL +$1', 'Weekly PnL $0']);
+  const link = whaleRow.children[1].children[1];
   assert.equal(link.textContent, '0x111111...11111');
   assert.equal(link.href, 'https://hyperdash.com/address/0x1111111111111111111111111111111111111111?ref=cr2140');
   assert.equal(link.attributes['aria-label'], '0x111111...11111 · Hyperdash wallet profile');
-  const copy = whaleRow.children[2].children[1];
-  assert.equal(whaleRow.children[2].className, 'whale-details');
-  assert.ok(whaleRow.children[2].children[0].children.some(child => child.textContent === '$20'));
-  assert.equal(whaleRow.children[2].children.length, 2);
-  assert.equal(whaleRow.children[2].children[1].className, 'whale-copy');
-  assert.equal(whaleRow.children.length, 3, 'wallet story has no referral signup action');
-  assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-positive'));
-  assert.ok(whaleRow.children[1].children.some(child => child.className === 'trader-highlight' && child.textContent === '$BTC'));
+  const copy = whaleRow.children[4].children[1];
+  assert.equal(whaleRow.children[4].className, 'whale-details');
+  assert.ok(whaleRow.children[4].children[0].children.some(child => child.textContent === '$20'));
+  assert.equal(whaleRow.children[4].children.length, 2);
+  assert.equal(whaleRow.children[4].children[1].className, 'whale-copy');
+  assert.equal(whaleRow.children.length, 5, 'wallet story has no referral signup action');
+  assert.ok(whaleRow.children[2].children.some(child => child.className === 'trader-positive'));
+  assert.ok(whaleRow.children[2].children.some(child => child.className === 'trader-highlight' && child.textContent === '$BTC'));
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
   assert.match(copied, /^Leaderboard standout 0x111111\.\.\.11111/);
@@ -394,7 +396,7 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   assert.equal(card.children.find(child => child.className === 'whale-section').children.filter(child => child.className === 'whale-row').length, 1, 'one wallet is never shown twice');
   vm.runInContext(`levelCard.whales.accounts.push({address: '0x2222222222222222222222222222222222222222', day: 0, week: 5, positions: [{coin: 'BTC', size: 2, value: 100, pnl: 5}]}); drawKeyLevelCard()`, context);
   const stories = card.children.find(child => child.className === 'whale-section').children.filter(child => child.className === 'whale-row');
-  assert.deepEqual(stories.map(row => row.children[0].children[1].textContent), ['0x111111...11111', '0x222222...22222']);
+  assert.deepEqual(stories.map(row => row.children[1].children[1].textContent), ['0x111111...11111', '0x222222...22222']);
   vm.runInContext(`var highlightTest = document.createElement('p'); appendTraderHighlights(highlightTest, '-$25 in unrealized loss on a 3x short with $BTC')`, context);
   const highlighted = vm.runInContext('highlightTest.children.filter(child => typeof child !== "string")', context);
   assert.equal(highlighted.find(child => child.textContent === '-$25 in unrealized loss').className, 'trader-negative');
@@ -797,7 +799,7 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
       WebSocket: class { addEventListener() {} }, fetch: async () => { throw new Error('offline'); }
     });
     for (const file of ['./feed-cache.js', './arcade/events.js', './liquidations.js']) vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
-    context.onTopLiquidationAssets(['HYPE', 'ETH', 'BTC', 'SOL', ...Array.from({ length: 12 }, (_, i) => `COIN${i}`)]);
+    context.onTopLiquidationAssets(['HYPE', 'ETH', 'BTC', 'SOL', ...Array.from({ length: 22 }, (_, i) => `COIN${i}`)]);
     return { context, elements };
   }
   const first = launch();
@@ -815,27 +817,27 @@ test('liquidation cache restores dated events, omits imminent alerts, and dedupl
   assert.equal(line[0], '🔴 #HYPE Liquidated Long: $16.24K at ');
   assert.equal(line[1].textContent, '$60.53');
   assert.equal(link.href, 'https://app.hyperliquid.xyz/join/CR2140');
-  for (let i = 0; i < 12; i++) first.context.addLiquidation({ ...event, symbol: `COIN${i}`, coin: `COIN${i}`, time: now - 100 + i });
+  for (let i = 0; i < 22; i++) first.context.addLiquidation({ ...event, symbol: `COIN${i}`, coin: `COIN${i}`, time: now - 100 + i });
   const latest = first.elements.get('#liquidation-list');
-  assert.equal(latest.children.length, 10);
-  assert.match(latest.children[0].children[0].children[0], /COIN11/);
-  assert.match(latest.children[9].children[0].children[0], /COIN2/);
+  assert.equal(latest.children.length, 20);
+  assert.match(latest.children[0].children[0].children[0], /COIN21/);
+  assert.match(latest.children[19].children[0].children[0], /COIN2 /);
   assert.match(latest.children[0].className, /new-item/);
   const highlighted = latest.children[0];
   first.context.liqRender();
   assert.equal(latest.children[0], highlighted, 'status redraws preserve the in-progress animation');
   const cappedRestore = launch();
-  assert.equal(cappedRestore.elements.get('#liquidation-list').children.length, 10);
+  assert.equal(cappedRestore.elements.get('#liquidation-list').children.length, 20);
   assert.ok(cappedRestore.elements.get('#liquidation-list').children.every((row) => !row.className.includes('new-item')));
   restored.context.addLiquidation({ ...event, symbol: 'ETH', coin: 'ETH', time: now });
   const merged = launch().elements.get('#liquidation-list');
-  assert.equal(merged.children.length, 10, 'a stale tab does not overwrite newer events saved by another tab');
+  assert.equal(merged.children.length, 20, 'a stale tab does not overwrite newer events saved by another tab');
   assert.match(merged.children[0].children[0].children[0], /ETH/);
   for (const [exchange, symbol] of [['Bybit', 'BTCUSDT'], ['Bitget', 'SOLUSDT']]) {
     first.context.addLiquidation({ ...event, exchange, symbol, coin: symbol.slice(0, -4), time: now - 2000 });
   }
   const separate = launch();
-  assert.equal(separate.elements.get('#liquidation-list').children.length, 10, 'combined feed shows only ten');
+  assert.equal(separate.elements.get('#liquidation-list').children.length, 20, 'combined feed shows only twenty');
   const cachedExchanges = new Set(JSON.parse(storage.get('wickbreaker-liquidations-v1')).map(row => row.exchange));
   assert.deepEqual([...cachedExchanges].sort(), ['Bitget', 'Bybit', 'Hyperliquid'], 'each exchange retains recent events');
 });
