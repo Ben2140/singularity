@@ -191,6 +191,7 @@ function renderMarkets() {
     return `<tr data-coin="${escapeHTML(item.coin)}"><td><button type="button" class="asset ticker-trigger" aria-label="Show ${escapeHTML(item.coin)} key levels and wallets"><span class="asset-icon" aria-hidden="true"><span>${escapeHTML(initial)}</span>${icon}</span><b class="symb">${escapeHTML(item.coin)}</b></button></td><td class="right mono price-cell" data-value="${item.record.price}">${price(item.record.price)}</td><td class="right mono change-cell${change.className}">${change.text}</td></tr>`;
   }).join(''));
   $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove(), { once: true }));
+  if (typeof applySignals === 'function') applySignals();
   refreshKeyLevelCard();
   $('#market-loading').hidden = all.length > 0;
   $('#market-loading').textContent = refreshing ? 'Loading exchange candles…' : 'No current candle counts available. Retrying…';
@@ -202,7 +203,6 @@ function renderMarkets() {
   const complete = Object.values(sources).every(state => state.status === 'OK'
     && state.records.every(record => Date.now() - record.end <= 6 * MINUTE_MS));
   $('#market-status').textContent = `${details}. Rankings may include older 15-minute windows when scans are incomplete.${oldest !== null ? ` Oldest window ended ${new Date(oldest).toISOString()}.` : ''}`;
-  $('#market-status').hidden = !ready || complete;
   $('#connection-state').textContent = ready ? stale ? 'STALE RANKINGS' : complete ? 'DATA AVAILABLE' : 'PARTIAL DATA' : refreshing ? 'LOADING' : 'UNAVAILABLE';
   $('#connection-state').title = ready && !complete ? 'Rankings may include older 15-minute windows when exchange scans are incomplete.' : '';
   $('#market-live-dot').classList.toggle('live', ready && !stale);
@@ -394,8 +394,10 @@ function drawKeyLevelCard() {
     for (const { period, whale } of matches) {
       const row = document.createElement('div');
       row.className = 'whale-row';
-      const story = whaleStory(whale, period, whale.snapshotTime || levelCard.whales.time, levelCard.whales.session?.name);
-      const parts = whaleStoryParts(whale, period, whale.snapshotTime || levelCard.whales.time, levelCard.whales.session?.name);
+      const time = whale.snapshotTime || levelCard.whales.time, session = levelCard.whales.session;
+      const voice = whaleVoice(whale.address, levelCard.whales.accounts, session?.start ?? time);
+      const story = whaleStory(whale, period, time, session?.name, voice);
+      const parts = whaleStoryParts(whale, period, time, session?.name, voice);
       const heading = document.createElement('p');
       const link = document.createElement('a');
       link.href = parts.profileUrl;

@@ -11,7 +11,12 @@ const BREAKING_FEEDS = [
   { name: 'Decrypt', url: 'https://decrypt.co/feed', hosts: ['decrypt.co'] },
   { name: 'Google News', url: 'https://news.google.com/rss/search?q=crypto+OR+bitcoin+OR+ethereum+when:1h&hl=en-US&gl=US&ceid=US:en', hosts: ['news.google.com'] }
 ];
-const ASSET_NAMES = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'Ripple', DOGE: 'Dogecoin', BNB: 'BNB', HYPE: 'Hyperliquid', ADA: 'Cardano', AVAX: 'Avalanche', LINK: 'Chainlink' };
+const ASSET_NAMES = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', XRP: 'Ripple', DOGE: 'Dogecoin', BNB: 'BNB', HYPE: 'Hyperliquid', ADA: 'Cardano', AVAX: 'Avalanche', LINK: 'Chainlink',
+  NVDA: 'Nvidia', TSLA: 'Tesla', AAPL: 'Apple', MSFT: 'Microsoft', AMZN: 'Amazon', GOOGL: 'Google', META: 'Meta', COIN: 'Coinbase', MSTR: 'MicroStrategy', HOOD: 'Robinhood', PLTR: 'Palantir', AMD: 'AMD', INTC: 'Intel', MU: 'Micron', SNDK: 'Sandisk', GOLD: 'Gold', SILVER: 'Silver' };
+const MOVER_LIMIT = 3;
+const UP_WORDS = /\b(surg\w*|soar\w*|rall(y|ies|ied)|jump\w*|spik\w*|climb\w*|gain\w*|rises?|rose|breakout|pumps?|approv\w*|inflows?|upgrade[sd]?|beats?|record high)\b/i;
+const DOWN_WORDS = /\b(crash\w*|plung\w*|plummet\w*|dump\w*|drop\w*|falls?|fell|slid\w*|slump\w*|sinks?|tumbl\w*|hack\w*|exploit\w*|lawsuit|sued|outflows?|delist\w*|sell[- ]?off|downgrade\w*|miss(es|ed)?|liquidat\w*)\b/i;
+const CAUSE_WORDS = /\b(why|after|as|amid|on|over|following|because|due to)\b/i;
 let topSymbols = [];
 let newsRequest = 0;
 const $feeds = (selector) => document.querySelector(selector);
@@ -42,9 +47,10 @@ function matchSymbols(title, symbols) {
       || (name && new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i').test(title));
   });
 }
-function newsFeedUrl(symbols) {
+function newsFeedUrl(symbols, moves = false) {
   const terms = symbols.map((symbol) => ASSET_NAMES[symbol] || symbol).join(' OR ');
-  return `https://news.google.com/rss/search?q=${encodeURIComponent(`${terms} when:1d`)}&hl=en-US&gl=US&ceid=US:en`;
+  const query = moves ? `(${terms}) (surges OR jumps OR rallies OR plunges OR drops OR falls)` : terms;
+  return `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:1d`)}&hl=en-US&gl=US&ceid=US:en`;
 }
 function relativeTime(value) {
   const date = parseFeedDate(value);
@@ -272,9 +278,37 @@ function uniqueStories(entries, excluded = []) {
   return selected;
 }
 let marketEntries = [];
+function tickerChange(symbol) {
+  const change = typeof latestItems !== 'undefined' ? latestItems.get(symbol)?.record.change : null;
+  return Number.isFinite(change) ? change : null;
+}
+// A headline may explain a move when it names the ticker and describes a move in the same direction.
+function moveDriver(entry) {
+  const title = textOnly(entry.item.title);
+  let best = null;
+  for (const symbol of entry.symbols) {
+    const change = tickerChange(symbol);
+    if (!change || !(change > 0 ? UP_WORDS : DOWN_WORDS).test(title)) continue;
+    const score = Math.abs(change) * (CAUSE_WORDS.test(title) ? 2 : 1);
+    if (!best || score > best.score) best = { symbol, change, score };
+  }
+  return best;
+}
+// Likely drivers of the biggest moves lead, one per ticker; everything else keeps its newest-first order.
+function rankMarketNews(entries) {
+  const ranked = entries.map(entry => ({ ...entry, driver: moveDriver(entry) }));
+  const seen = new Set();
+  const leads = ranked.filter(entry => entry.driver).sort((a, b) => b.driver.score - a.driver.score)
+    .filter(entry => !seen.has(entry.driver.symbol) && seen.add(entry.driver.symbol));
+  return [...leads, ...ranked.filter(entry => !leads.includes(entry))];
+}
 function renderMarketNews(entries) {
   marketEntries = entries;
-  const items = uniqueStories(entries, breakingEntries).slice(0, NEWS_LIMIT).map((entry) => makeNewsItem(entry.item));
+  const items = rankMarketNews(uniqueStories(entries, breakingEntries)).slice(0, NEWS_LIMIT).map(({ item, driver }) => {
+    const article = makeNewsItem(item);
+    if (driver) article.tagEl.textContent = `${driver.change > 0 ? '▲' : '▼'} $${driver.symbol} ${driver.change > 0 ? '+' : ''}${driver.change.toFixed(2)}% 24H · POSSIBLE DRIVER`;
+    return article;
+  });
   $feeds('#news-list').replaceChildren(...items);
   $feeds('#news-count').textContent = String(items.length).padStart(2, '0');
 }
@@ -302,8 +336,14 @@ async function loadNews() {
   if (!topSymbols.length) return;
   const symbols = topSymbols, request = ++newsRequest;
   try {
-    const items = await fetchFeed(newsFeedUrl(symbols));
+    const movers = symbols.filter((symbol) => tickerChange(symbol))
+      .sort((a, b) => Math.abs(tickerChange(b)) - Math.abs(tickerChange(a))).slice(0, MOVER_LIMIT);
+    const feeds = [newsFeedUrl(symbols), ...(movers.length ? [newsFeedUrl(movers, true)] : [])];
+    const results = await Promise.allSettled(feeds.map((url) => fetchFeed(url)));
     if (request !== newsRequest) return;
+    const loaded = results.filter((result) => result.status === 'fulfilled');
+    if (!loaded.length) throw results[0].reason;
+    const items = loaded.flatMap((result) => result.value);
     const matched = items.map((item) => ({ item, symbols: matchSymbols(textOnly(item.title), symbols), time: parseFeedDate(item.pubDate).getTime() }))
       .filter((entry) => entry.symbols.length && Number.isFinite(entry.time) && entry.time <= Date.now() + 60000 && isRecentStory(entry.item))
       .sort((a, b) => b.time - a.time);

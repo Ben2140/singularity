@@ -2,7 +2,7 @@
 
 const SHARE_SITE = 'https://perprop.trade/';
 const SHARE_WIDTH = 1200, SHARE_HEIGHT = 630;
-const SHARE_VIDEO_EVENTS = 20, SHARE_VIDEO_STEP_MS = 600, SHARE_VIDEO_HOLD_MS = 2500, SHARE_VIDEO_HEIGHT = 675;
+const SHARE_IMAGE_EVENTS = 10, SHARE_VIDEO_EVENTS = 20, SHARE_VIDEO_STEP_MS = 600, SHARE_VIDEO_HOLD_MS = 2500, SHARE_VIDEO_HEIGHT = 675;
 const shareDialog = document.querySelector('#share-dialog');
 const shareStatus = document.querySelector('#share-status');
 const sharePreview = document.querySelector('#share-preview');
@@ -27,10 +27,17 @@ function shareSnapshot(kind, now = Date.now()) {
     return { kind, session: session.name, time: now, rows };
   }
   const feed = liqState.rows.filter(row => liqIsTop(row.coin));
-  const copy = row => ({ coin: row.coin, ...liqRowParts(row) });
+  const confirmed = feed.filter(row => !row.imminent);
+  // Volatility is judged at each event's own time, so a burst is still flagged after the live label has cooled.
+  const highAt = (rows, row) => liqVolatility(rows.filter(other => other.time <= row.time), row.time);
+  const copy = row => {
+    const own = highAt(confirmed.filter(other => other.coin === row.coin), row);
+    return { coin: row.coin, ...liqRowParts(row), hot: own.level === 'HIGH', hotSide: own.side,
+      marketHot: highAt(confirmed, row).level === 'HIGH' };
+  };
   const volatility = liqVolatility(liqLog.filter(row => liqIsTop(row.coin)), now);
-  return { kind, session: session.name, time: now, rows: feed.slice(0, LIQ_LIMIT).map(copy),
-    events: feed.filter(row => !row.imminent).slice(0, SHARE_VIDEO_EVENTS).map(copy),
+  return { kind, session: session.name, time: now, rows: feed.slice(0, SHARE_IMAGE_EVENTS).map(copy),
+    events: confirmed.slice(0, SHARE_VIDEO_EVENTS).map(copy),
     status: document.querySelector('#flow-state').textContent,
     volatility: liqVolatilityText(volatility), volatilitySide: volatility.side };
 }
@@ -182,7 +189,18 @@ function drawLiquidationPanel(canvas, snapshot, rows, { fixedHeight = 0, offset 
     ctx.fillStyle = '#a8b9aa';
     ctx.fillText('No matching liquidations available', PANEL_PAD, PANEL_HEADER + 30);
   }
-  drawSharePanelFrame(ctx, snapshot, height);
+  drawSharePanelFrame(ctx, { ...snapshot, ...sharePanelVolatility(snapshot, rows) }, height);
+}
+// Names every ticker that was in a high-volatility burst among the rows shown so far.
+function sharePanelVolatility(snapshot, rows) {
+  const hot = rows.filter(row => row.hot);
+  const coins = [...new Set(hot.map(row => row.coin))];
+  if (coins.length) {
+    const names = coins.slice(0, 5).map(coin => `$${coin}`).join(' ') + (coins.length > 5 ? ` +${coins.length - 5}` : '');
+    return { volatility: `HIGH VOLATILITY ON ${names}`,
+      volatilitySide: coins.length === 1 ? hot[0].hotSide : null };
+  }
+  return rows.some(row => row.marketHot) ? { volatility: 'HIGH VOLATILITY', volatilitySide: null } : {};
 }
 function drawShareGraphic(canvas, snapshot) {
   if (snapshot.kind === 'liquidations') {

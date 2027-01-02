@@ -10,13 +10,13 @@ test('three-panel dashboard uses live integrations and preserves Perp Watch', ()
   for (const id of ['market-title', 'news-title', 'liquidations-title', 'ticker-rows', 'news-list', 'liquidation-list']) {
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /src="hyperliquid\.js\?v=31"/);
+  assert.match(html, /src="hyperliquid\.js\?v=32"/);
   assert.match(html, /src="key-levels\.js\?v=6"/);
-  assert.match(html, /src="whales\.js\?v=15"/);
+  assert.match(html, /src="whales\.js\?v=16"/);
   assert.match(html, /src="feed-cache\.js\?v=2"/);
-  assert.match(html, /src="feeds\.js\?v=25"/);
+  assert.match(html, /src="feeds\.js\?v=26"/);
   assert.match(html, /src="liquidations\.js\?v=21"/);
-  assert.match(html, /src="share\.js\?v=6"/);
+  assert.match(html, /src="share\.js\?v=7"/);
   assert.match(html, /<h2 id="market-title">Markets<\/h2><button[^>]+id="share-markets"[^>]+aria-label="Share markets"/);
   assert.match(html, /<h2 id="liquidations-title">Liquidations<\/h2><button[^>]+id="share-liquidations"[^>]+aria-label="Share liquidations"/);
   assert.doesNotMatch(html, /liq-filter|Filter liquidations by exchange/);
@@ -117,7 +117,6 @@ test('combines completed one-minute candles and makes partial results explicit',
   vm.runInContext('Object.values(sources).forEach(source => source.records.forEach(record => record.end -= 7 * MINUTE_MS)); renderMarkets()', context);
   assert.match(element('#ticker-rows').innerHTML, /BTC/, 'older rankings remain visible during failures');
   assert.equal(element('#connection-state').textContent, 'STALE RANKINGS');
-  assert.equal(element('#market-status').hidden, false);
   assert.ok(liqTopCalls.at(-1).length, 'liquidations retain the last known tickers');
   failBuilder = true;
   await vm.runInContext('refreshMarkets()', context);
@@ -128,7 +127,6 @@ test('combines completed one-minute candles and makes partial results explicit',
   await vm.runInContext('refreshMarkets()', context);
   assert.equal(vm.runInContext("sources.Hyperliquid.records.filter(record => record.symbol === 'BTC').length", context), 1, 'recovery replaces retained counts');
   assert.equal(element('#connection-state').textContent, 'DATA AVAILABLE', 'the stale warning clears when both exchanges recover');
-  assert.equal(element('#market-status').hidden, true);
 
   assert.equal(vm.runInContext(`sumCandles(
     Array.from({length: 15}, (_, i) => ({t: 900000 + i * 60000, n: i + 1})),
@@ -380,8 +378,8 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   assert.ok(whaleRow.children[2].children.some(child => child.className === 'trader-highlight' && child.textContent === '$BTC'));
   assert.equal(copy.attributes['aria-label'], 'Copy daily trader story');
   await copy.handlers.click();
-  assert.match(copied, /^Leaderboard standout 0x111111\.\.\.11111/);
-  assert.match(copied, /US session snapshot|Position snapshot \(US session\)/);
+  assert.match(copied, /^[A-Z][^\n]+ 0x111111\.\.\.11111 — /);
+  assert.match(copied, /US session/);
   assert.doesNotMatch(copied, /arkm\.com|Hyperdash referral:|Leaderboard checked:/);
   assert.equal(copy.attributes['aria-label'], 'Story copied');
   let rich;
@@ -389,7 +387,7 @@ test('market card hides unmatched whales and copies a linked trader story', asyn
   context.ClipboardItem = class { constructor(data) { this.data = data; } };
   context.navigator.clipboard.write = async items => { rich = items[0].data; };
   await copy.handlers.click();
-  assert.match(await rich['text/html'].text(), /Leaderboard standout <a href="https:\/\/hyperdash.com\/address\/0x1111111111111111111111111111111111111111\?ref=cr2140">0x111111\.\.\.11111<\/a>/);
+  assert.match(await rich['text/html'].text(), / <a href="https:\/\/hyperdash.com\/address\/0x1111111111111111111111111111111111111111\?ref=cr2140">0x111111\.\.\.11111<\/a>/);
   assert.doesNotMatch(await rich['text/html'].text(), /arkm\.com/);
   assert.equal(await rich['text/plain'].text(), copied);
   vm.runInContext(`levelCard.whales.accounts[0].week = 10; drawKeyLevelCard()`, context);
@@ -447,7 +445,16 @@ test('news is filtered to top markets and breaking stories use fresh unique item
   assert.ok(sameStory({ title: 'Bitcoin ETF sees record inflows today' }, { title: 'Record Bitcoin ETF inflows seen today' }));
   assert.equal(sameStory({ title: 'Bitcoin ETF inflows reach 100 million' }, { title: 'Bitcoin ETF inflows reach 200 million' }), false);
   assert.equal(sameStory({ title: 'Bitcoin rises today' }, { title: 'Bitcoin falls today' }), false);
-  assert.match(decodeURIComponent(vm.runInContext("newsFeedUrl(['BTC', 'TSLA'])", context)), /Bitcoin OR TSLA when:1d/);
+  assert.match(decodeURIComponent(vm.runInContext("newsFeedUrl(['BTC', 'TSLA'])", context)), /Bitcoin OR Tesla when:1d/);
+  vm.runInContext("var latestItems = new Map([['BTC', {record: {change: -2}}], ['SOL', {record: {change: 8}}]])", context);
+  const ranked = vm.runInContext(`rankMarketNews([
+    {item: {title: 'Bitcoin conference opens'}, symbols: ['BTC']},
+    {item: {title: 'Bitcoin surges to new high'}, symbols: ['BTC']},
+    {item: {title: 'Bitcoin falls as outflows mount'}, symbols: ['BTC']},
+    {item: {title: 'Solana rallies after listing'}, symbols: ['SOL']}])`, context);
+  assert.deepEqual(Array.from(ranked, entry => entry.item.title), ['Solana rallies after listing', 'Bitcoin falls as outflows mount',
+    'Bitcoin conference opens', 'Bitcoin surges to new high'], 'headlines matching the direction of the move lead');
+  vm.runInContext('latestItems = new Map()', context);
   await new Promise(setImmediate);
   await new Promise(setImmediate);
   assert.equal(element('#breaking-list').children.length, 3, 'only the latest three unique stories remain');

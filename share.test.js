@@ -109,7 +109,7 @@ test('liquidation video holds the latest 20 confirmed events, even without high 
   }));
   context.liqVolatility = () => ({ level: 'LOW' });
   const snapshot = context.shareSnapshot('liquidations', 200000);
-  assert.equal(snapshot.rows.length, 20, 'image matches the feed');
+  assert.equal(snapshot.rows.length, 10, 'image shows ten events');
   assert.equal(snapshot.events.length, 20);
   assert.equal(snapshot.events[0].coin, 'T1', 'imminent estimates are not liquidation events');
   await context.openShare('liquidations');
@@ -126,11 +126,11 @@ test('liquidation graphics copy the feed panel colors and text', () => {
   assert.ok(ink.some(entry => entry.text === 'Liquidated ' && entry.color === '#dce7dc'));
   assert.ok(ink.some(entry => entry.text === 'ByBit' && entry.color === '#c7f276'));
   for (const text of ['Liquidations', '3/3 LIVE', 'EUROPE SESSION']) assert.ok(ink.some(entry => entry.text === text), text);
-  assert.ok(ink.some(entry => entry.text === 'HIGH VOLATILITY' && entry.color === '#ff8a7a'));
+  assert.ok(ink.some(entry => entry.text === 'HIGH VOLATILITY ON $BTC $ETH'));
   assert.ok(dots.includes('#ff8a7a') && dots.includes('#c7f276'), 'rows have side-coloured borders');
 });
 
-test('liquidation image includes all twenty visible events without clipping', () => {
+test('liquidation image shows ten events without clipping', () => {
   const { context, ink, drawn } = shareContext();
   context.liqState.rows = Array.from({ length: 21 }, (_, i) => ({
     coin: `TICKER${i}`, side: i % 2 ? 'SHORT' : 'LONG', price: 10, notional: 20000,
@@ -140,11 +140,20 @@ test('liquidation image includes all twenty visible events without clipping', ()
   const canvas = context.document.createElement('canvas');
   context.drawShareGraphic(canvas, context.shareSnapshot('liquidations', 200000));
   assert.ok(drawn.includes('PerProp.trade'));
-  assert.ok(drawn.includes('#TICKER19 '));
-  assert.ok(!drawn.includes('#TICKER20 '));
+  assert.ok(drawn.includes('#TICKER9 '));
+  assert.ok(!drawn.includes('#TICKER10 '));
   assert.ok(drawn.includes('$9.75'));
   assert.ok(ink.some(entry => entry.text === '▲' && entry.color === '#c7f276'));
   assert.ok(ink.every(entry => entry.y < canvas.height / 2), 'all text stays inside the image');
+});
+
+test('high volatility is kept for tickers whose liquidation burst has since cooled', () => {
+  const { context, drawn } = shareContext();
+  context.liqVolatility = (rows, now) => ({ level: rows.filter(row => now - row.time <= 1000).length >= 3 ? 'HIGH' : 'LOW', side: 'LONG' });
+  const event = (coin, time) => ({ coin, side: 'LONG', price: 10, notional: 20000, exchange: 'Bybit', time });
+  context.liqState.rows = [event('ETH', 199000), event('BTC', 100002), event('BTC', 100001), event('BTC', 100000)];
+  context.drawShareGraphic(context.document.createElement('canvas'), context.shareSnapshot('liquidations', 200000));
+  assert.ok(drawn.includes('HIGH VOLATILITY ON $BTC'));
 });
 
 test('video records every event in watermarked frames and stops its stream', async () => {
