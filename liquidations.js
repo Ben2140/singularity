@@ -1,7 +1,7 @@
 'use strict';
 
 const LIQ_MIN_NOTIONAL = 10000;
-const LIQ_LIMIT = 10;
+const LIQ_LIMIT = 20;
 const LIQ_HL_MARKETS = 100;
 const LIQ_AGG_MS = 5000;
 const LIQ_BYBIT_SYMBOLS = 150;
@@ -139,7 +139,31 @@ function liqLevelDirection(keyLevel) {
   const directions = [...keyLevel.matchAll(/\b(High|Low)\b/g)].map((match) => match[1]);
   return directions.length && directions.every((kind) => kind === directions[0]) ? directions[0] : null;
 }
+// The text of one feed entry, shared by the panel and the share graphics.
+function liqRowParts(row) {
+  const side = row.side === 'LONG' ? 'Long' : 'Short';
+  const dot = row.side === 'LONG' ? '🔴' : '🟢';
+  const rsi = liqRsiText(row.rsi);
+  const direction = row.keyLevel ? liqLevelDirection(row.keyLevel) : null;
+  return {
+    side: row.side,
+    imminent: !!row.imminent,
+    prefix: row.imminent
+      ? `⚠️ ${dot} #${row.coin} Imminent ${side} Liquidation: ${liqAmount(row.notional)} @ ${Number(row.distance.toFixed(2))}% away (liq: `
+      : `${dot} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at `,
+    price: row.imminent ? liqPrice(row.liquidationPrice, 4) : liqPrice(row.price),
+    joiner: row.imminent ? ') ' : ' on ',
+    exchange: LIQ_EXCHANGES[row.exchange].label,
+    direction,
+    pin: row.keyLevel ? direction === 'High' ? '▲' : direction === 'Low' ? '▼' : '📌' : '',
+    level: row.keyLevel ? `${row.keyLevel}${rsi ? ` (${rsi})` : ''}` : rsi,
+    time: row.cached
+      ? new Date(row.time).toLocaleString()
+      : new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  };
+}
 function liqRow(row, isNew) {
+  const parts = liqRowParts(row);
   const article = document.createElement('article');
   article.className = `liq-row ${row.side === 'LONG' ? 'long' : 'short'}${row.imminent ? ' imminent' : ''}${isNew ? ' new-item' : ''}`;
   const line = document.createElement('p');
@@ -147,34 +171,25 @@ function liqRow(row, isNew) {
   link.href = liqLink(row);
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  link.textContent = LIQ_EXCHANGES[row.exchange].label;
-  const side = row.side === 'LONG' ? 'Long' : 'Short';
-  const dot = row.side === 'LONG' ? '🔴' : '🟢';
-  const prefix = row.imminent
-    ? `⚠️ ${dot} #${row.coin} Imminent ${side} Liquidation: ${liqAmount(row.notional)} @ ${Number(row.distance.toFixed(2))}% away (liq: `
-    : `${dot} #${row.coin} Liquidated ${side}: ${liqAmount(row.notional)} at `;
+  link.textContent = parts.exchange;
   const price = document.createElement('span');
   price.className = 'liq-price';
-  price.textContent = row.imminent ? liqPrice(row.liquidationPrice, 4) : liqPrice(row.price);
-  line.append(prefix, price);
+  price.textContent = parts.price;
+  line.append(parts.prefix, price);
   if (row.imminent) line.append(')');
   line.append(row.imminent ? ' ' : ' on ', link);
   const time = document.createElement('time');
   time.dateTime = new Date(row.time).toISOString();
-  time.textContent = row.cached
-    ? new Date(row.time).toLocaleString()
-    : new Date(row.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  const rsi = liqRsiText(row.rsi);
-  const level = row.keyLevel || rsi ? document.createElement('span') : null;
+  time.textContent = parts.time;
+  const level = parts.level ? document.createElement('span') : null;
   if (level) {
     level.className = 'liq-level';
-    if (row.keyLevel) {
-      const direction = liqLevelDirection(row.keyLevel);
+    if (parts.pin) {
       const pin = document.createElement('span');
-      pin.className = direction ? `liq-level-pin ${direction.toLowerCase()}` : 'liq-level-pin';
-      pin.textContent = direction === 'High' ? '▲' : direction === 'Low' ? '▼' : '📌';
-      level.append(pin, ` ${row.keyLevel}${rsi ? ` (${rsi})` : ''}`);
-    } else level.textContent = rsi;
+      pin.className = parts.direction ? `liq-level-pin ${parts.direction.toLowerCase()}` : 'liq-level-pin';
+      pin.textContent = parts.pin;
+      level.append(pin, ` ${parts.level}`);
+    } else level.textContent = parts.level;
   }
   article.append(line, ...(level ? [level] : []), time);
   return article;

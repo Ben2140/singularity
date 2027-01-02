@@ -322,6 +322,7 @@ async function loadNews() {
 }
 let breakingNodes = new Map();
 let breakingEntries = [];
+let recentStories = [];
 function renderBreaking(entries) {
   const list = $feeds('#breaking-list');
   const known = breakingNodes, next = new Map(), hadItems = known.size > 0;
@@ -359,10 +360,12 @@ async function loadBreaking() {
   const results = await Promise.allSettled(BREAKING_FEEDS.map((feed) => fetchBreakingSource(feed).then((items) => items.map((item) => ({ item, feed })))));
   const loaded = results.filter((result) => result.status === 'fulfilled');
   const now = Date.now();
-  const fresh = uniqueStories([...loaded.flatMap((result) => result.value), ...breakingEntries]
+  const ranked = uniqueStories([...loaded.flatMap((result) => result.value), ...breakingEntries]
     .map((entry) => ({ ...entry, time: parseFeedDate(entry.item.pubDate).getTime() }))
     .filter((entry) => Number.isFinite(entry.time) && entry.time <= now + 60000)
-    .sort((a, b) => b.time - a.time)).slice(0, BREAKING_LIMIT);
+    .sort((a, b) => b.time - a.time));
+  recentStories = ranked.map((entry) => ({ title: textOnly(entry.item.title), time: entry.time }));
+  const fresh = ranked.slice(0, BREAKING_LIMIT);
   if (!loaded.length) {
     $feeds('#breaking-updated').textContent = 'Retrying…';
     return;

@@ -2,6 +2,7 @@
 
 const SHARE_SITE = 'https://perprop.trade/';
 const SHARE_WIDTH = 1200, SHARE_HEIGHT = 630;
+const SHARE_VIDEO_EVENTS = 20, SHARE_VIDEO_STEP_MS = 600, SHARE_VIDEO_HOLD_MS = 2500, SHARE_VIDEO_HEIGHT = 675;
 const shareDialog = document.querySelector('#share-dialog');
 const shareStatus = document.querySelector('#share-status');
 const sharePreview = document.querySelector('#share-preview');
@@ -25,16 +26,13 @@ function shareSnapshot(kind, now = Date.now()) {
       .map(item => ({ coin: item.coin, price: price(item.record.price), change: percent(item.record.change).text }));
     return { kind, session: session.name, time: now, rows };
   }
-  const rows = liqState.rows.filter(row => liqIsTop(row.coin))
-    .slice(0, LIQ_LIMIT).map(row => ({ coin: row.coin, side: row.side, notional: liqAmount(row.notional),
-      price: row.imminent ? liqPrice(row.liquidationPrice, 4) : liqPrice(row.price),
-      imminent: !!row.imminent, distance: row.imminent ? Number(row.distance.toFixed(2)) : null,
-      exchange: LIQ_EXCHANGES[row.exchange].label, time: row.time,
-      keyLevel: row.keyLevel || '', levelDirection: row.keyLevel ? liqLevelDirection(row.keyLevel) : null, rsi: liqRsiText(row.rsi) }));
-  const recent = rows.filter(row => !row.imminent && row.time >= session.start && row.time <= now && now - row.time <= LIQ_VOL_WINDOW_MS).slice(0, 6);
+  const feed = liqState.rows.filter(row => liqIsTop(row.coin));
+  const copy = row => ({ coin: row.coin, ...liqRowParts(row) });
   const volatility = liqVolatility(liqLog.filter(row => liqIsTop(row.coin)), now);
-  return { kind, session: session.name, time: now, rows, recent, volatility: liqVolatilityText(volatility),
-    volatilitySide: volatility.side, high: volatility.level === 'HIGH' };
+  return { kind, session: session.name, time: now, rows: feed.slice(0, LIQ_LIMIT).map(copy),
+    events: feed.filter(row => !row.imminent).slice(0, SHARE_VIDEO_EVENTS).map(copy),
+    status: document.querySelector('#flow-state').textContent,
+    volatility: liqVolatilityText(volatility), volatilitySide: volatility.side };
 }
 function shareText(snapshot) {
   const tickers = [...new Set(snapshot.rows.map(row => `$${row.coin}`))].join(' ');
@@ -67,33 +65,134 @@ function shareWrap(ctx, text, maxWidth) {
   if (line) lines.push(line);
   return lines;
 }
-function liquidationShareLayout(ctx, rows) {
-  return rows.map(row => {
-    const side = row.side === 'LONG' ? 'Long' : 'Short';
-    const color = row.side === 'LONG' ? '#ff8a7a' : '#c7f276';
-    const heading = row.imminent ? `IMMINENT #${row.coin} ${side} Liquidation` : `#${row.coin} Liquidated ${side}`;
-    const details = row.imminent ? `${row.notional} · ${row.distance}% away · liq: ${row.price}` : `${row.notional} at ${row.price}`;
-    const level = row.keyLevel ? `${row.keyLevel}${row.rsi ? ` (${row.rsi})` : ''}` : row.rsi;
-    const entries = [
-      { text: heading, font: 'bold 25px sans-serif', color: '#dce7dc' },
-      { text: details, font: '23px sans-serif', color },
-      ...(level ? [{ text: level, font: '21px sans-serif', color: '#f4c96b', levelDirection: row.keyLevel ? row.levelDirection || 'mixed' : null }] : []),
-      { text: `${row.exchange} · ${shareTime(row.time)}`, font: '19px sans-serif', color: '#a7b8aa' }
-    ];
-    const lines = entries.flatMap(entry => {
-      ctx.font = entry.font;
-      return shareWrap(ctx, entry.text, 1040).map((text, index) => ({ ...entry, text, continuation: index > 0 }));
-    });
-    return { color, lines };
-  });
+// The liquidation graphics mirror the on-screen panel: same colours, fonts and row layout, drawn at 2x.
+const SHARE_UI = '"Space Grotesk", sans-serif', SHARE_MONO = '"DM Mono", monospace';
+const PANEL_WIDTH = 540, PANEL_SCALE = 2, PANEL_PAD = 25, PANEL_HEADER = 138, PANEL_FOOTER = 48;
+
+function sharePanelRow(ctx, row) {
+  const color = row.side === 'LONG' ? '#ff8a7a' : '#c7f276';
+  const width = PANEL_WIDTH - 2 * PANEL_PAD - 12;
+  const lines = [[]];
+  let used = 0;
+  const segments = [[row.prefix, '#dce7dc', ''], [row.price, color, ''], [row.joiner, '#dce7dc', ''], [row.exchange, '#c7f276', '600 ']];
+  for (const [text, fill, weight] of segments) {
+    const font = `${weight}13px ${SHARE_UI}`;
+    ctx.font = font;
+    for (const word of text.split(/(?<= )/)) {
+      const size = ctx.measureText(word).width;
+      if (used && used + size > width) { lines.push([]); used = 0; }
+      lines.at(-1).push({ text: word, color: fill, font, x: used });
+      used += size;
+    }
+  }
+  ctx.font = `11px ${SHARE_MONO}`;
+  const level = row.level ? shareWrap(ctx, row.pin ? `${row.pin} ${row.level}` : row.level, width) : [];
+  return { row, color, lines, level, height: 14 + lines.length * 20 + (level.length ? 6 + level.length * 16 : 0) + 20 + 14 };
 }
-function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
+function drawSharePanelRow(ctx, item, y) {
+  const { row, color, lines, level, height } = item;
+  if (row.imminent) {
+    ctx.fillStyle = '#ffd23f0d';
+    ctx.fillRect(PANEL_PAD, y, PANEL_WIDTH - 2 * PANEL_PAD, height - 1);
+  }
+  ctx.fillStyle = color;
+  if (row.imminent) for (let dash = 0; dash < height - 1; dash += 7) ctx.fillRect(PANEL_PAD, y + dash, 2, Math.min(4, height - 1 - dash));
+  else ctx.fillRect(PANEL_PAD, y, 2, height - 1);
+  const x = PANEL_PAD + 12;
+  let baseline = y + 14 + 14;
+  for (const line of lines) {
+    for (const word of line) {
+      ctx.font = word.font;
+      ctx.fillStyle = word.color;
+      ctx.fillText(word.text, x + word.x, baseline);
+    }
+    baseline += 20;
+  }
+  if (level.length) baseline += 4;
+  ctx.font = `11px ${SHARE_MONO}`;
+  level.forEach((text, index) => {
+    ctx.fillStyle = '#f4c96b';
+    ctx.fillText(text, x, baseline);
+    if (!index && row.direction) {
+      ctx.fillStyle = row.direction === 'High' ? '#c7f276' : '#ff8a7a';
+      ctx.fillText(row.pin, x, baseline);
+    }
+    baseline += 16;
+  });
+  ctx.font = `9px ${SHARE_MONO}`;
+  ctx.fillStyle = '#9caf9f';
+  ctx.textAlign = 'right';
+  ctx.fillText(row.time, PANEL_WIDTH - PANEL_PAD, y + height - 14);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#293b2f';
+  ctx.fillRect(PANEL_PAD, y + height - 1, PANEL_WIDTH - 2 * PANEL_PAD, 1);
+}
+function drawSharePanelFrame(ctx, snapshot, height) {
+  ctx.fillStyle = '#101d17';
+  ctx.fillRect(0, 0, PANEL_WIDTH, PANEL_HEADER);
+  ctx.fillRect(0, height - PANEL_FOOTER, PANEL_WIDTH, PANEL_FOOTER);
+  ctx.font = `9px ${SHARE_MONO}`;
+  ctx.fillStyle = '#c7f276';
+  ctx.fillText('02', PANEL_PAD, 28);
+  ctx.fillStyle = '#91a494';
+  ctx.fillText('THE SQUEEZE', PANEL_PAD + 20, 28);
+  ctx.fillStyle = '#eef6ec';
+  ctx.font = `700 28px ${SHARE_UI}`;
+  ctx.fillText('Liquidations', PANEL_PAD, 62);
+  ctx.textAlign = 'right';
+  ctx.font = `9px ${SHARE_MONO}`;
+  ctx.fillStyle = '#e6c594';
+  ctx.fillText(snapshot.status || '', PANEL_WIDTH - PANEL_PAD, 36);
+  ctx.fillStyle = snapshot.volatilitySide === 'LONG' ? '#ff8a7a' : snapshot.volatilitySide === 'SHORT' ? '#c7f276' : '#a2b3a5';
+  ctx.fillText(shareFit(ctx, snapshot.volatility, 320), PANEL_WIDTH - PANEL_PAD, 108);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#c7f276';
+  ctx.fillText(`${snapshot.session.toUpperCase()} SESSION`, PANEL_PAD, 108);
+  ctx.fillStyle = '#283c30';
+  ctx.fillRect(PANEL_PAD, 88, PANEL_WIDTH - 2 * PANEL_PAD, 1);
+  ctx.fillRect(PANEL_PAD, 124, PANEL_WIDTH - 2 * PANEL_PAD, 1);
+  ctx.font = `9px ${SHARE_MONO}`;
+  ctx.fillStyle = '#9bad9e';
+  ctx.fillText(shareTime(snapshot.time), PANEL_PAD, height - 20);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#c7f276';
+  ctx.font = `700 13px ${SHARE_UI}`;
+  ctx.fillText('PerProp.trade', PANEL_WIDTH - PANEL_PAD, height - 20);
+  ctx.textAlign = 'left';
+}
+// Without a fixed height the canvas grows to hold every row; with one, rows that do not fit are left out.
+function drawLiquidationPanel(canvas, snapshot, rows, { fixedHeight = 0, offset = 0 } = {}) {
+  if (canvas.width !== PANEL_WIDTH * PANEL_SCALE) canvas.width = PANEL_WIDTH * PANEL_SCALE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is unavailable');
+  const layout = rows.map(row => sharePanelRow(ctx, row));
+  const height = fixedHeight || Math.max(420, PANEL_HEADER + layout.reduce((sum, item) => sum + item.height, 0) + PANEL_FOOTER + 8);
+  if (canvas.height !== height * PANEL_SCALE) canvas.height = height * PANEL_SCALE;
+  ctx.setTransform(PANEL_SCALE, 0, 0, PANEL_SCALE, 0, 0);
+  ctx.fillStyle = '#101d17';
+  ctx.fillRect(0, 0, PANEL_WIDTH, height);
+  let y = PANEL_HEADER - offset * (layout[0]?.height || 0);
+  for (const item of layout) {
+    if (y >= height - PANEL_FOOTER) break;
+    drawSharePanelRow(ctx, item, y);
+    y += item.height;
+  }
+  if (!layout.length) {
+    ctx.font = `11px ${SHARE_MONO}`;
+    ctx.fillStyle = '#a8b9aa';
+    ctx.fillText('No matching liquidations available', PANEL_PAD, PANEL_HEADER + 30);
+  }
+  drawSharePanelFrame(ctx, snapshot, height);
+}
+function drawShareGraphic(canvas, snapshot) {
+  if (snapshot.kind === 'liquidations') {
+    drawLiquidationPanel(canvas, snapshot, snapshot.rows);
+    return;
+  }
   if (canvas.width !== SHARE_WIDTH) canvas.width = SHARE_WIDTH;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is unavailable');
-  const layout = snapshot.kind === 'liquidations' ? liquidationShareLayout(ctx, snapshot.rows) : [];
-  const height = snapshot.kind === 'markets' ? SHARE_HEIGHT
-    : Math.max(SHARE_HEIGHT, 250 + layout.reduce((sum, row) => sum + row.lines.length * 31 + 24, 0) + 60);
+  const height = SHARE_HEIGHT;
   if (canvas.height !== height) canvas.height = height;
   ctx.fillStyle = '#091710';
   ctx.fillRect(0, 0, SHARE_WIDTH, height);
@@ -102,56 +201,21 @@ function drawShareGraphic(canvas, snapshot, count = snapshot.rows.length) {
   ctx.fillText(`SNAPSHOT · ${snapshot.session.toUpperCase()} SESSION · ${shareTime(snapshot.time)}`, 56, 91);
   ctx.fillStyle = '#f0f7ec';
   ctx.font = 'bold 44px sans-serif';
-  ctx.fillText(snapshot.kind === 'markets' ? 'Top Tickers from cryptoS to Stocks' : 'Top Liquidations from cryptoS to Stocks', 56, 150);
+  ctx.fillText('Top Tickers from cryptoS to Stocks', 56, 150);
   ctx.font = '19px sans-serif';
   ctx.fillStyle = '#a7b8aa';
-  if (snapshot.kind === 'markets') {
-    ctx.fillText('15-minute trade ranking', 56, 184);
-  } else {
-    ctx.fillStyle = snapshot.volatilitySide === 'LONG' ? '#ff8a7a' : snapshot.volatilitySide === 'SHORT' ? '#c7f276' : '#a7b8aa';
-    const label = shareFit(ctx, snapshot.volatility, 600);
-    ctx.fillText(label, 56, 184);
-    ctx.fillStyle = '#a7b8aa';
-    ctx.fillText(' · All exchanges · sampled events', 56 + ctx.measureText(label).width, 184);
-  }
-  const rows = snapshot.rows.slice(0, count);
-  if (!rows.length) {
-    ctx.fillText(snapshot.kind === 'markets' ? 'No ticker data available' : 'No matching liquidations available', 56, 265);
-  }
-  let liquidationY = 236;
-  rows.forEach((row, i) => {
-    if (snapshot.kind === 'markets') {
-      const x = 56 + Math.floor(i / 5) * 555, y = 239 + (i % 5) * 66;
-      ctx.fillStyle = '#eaf3e8';
-      ctx.font = 'bold 26px sans-serif';
-      ctx.fillText(shareFit(ctx, `${i + 1}. $${row.coin}`, 200), x, y);
-      ctx.font = '23px sans-serif';
-      ctx.fillText(shareFit(ctx, row.price, 180), x + 205, y);
-      ctx.fillStyle = row.change.startsWith('-') ? '#ff858a' : '#c7f276';
-      ctx.fillText(shareFit(ctx, row.change, 100), x + 400, y);
-    } else {
-      const { color, lines } = layout[i];
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(64, liquidationY - 8, 7, 0, 2 * Math.PI);
-      ctx.fill();
-      for (const line of lines) {
-        ctx.font = line.font;
-        ctx.fillStyle = line.color;
-        if (line.levelDirection && !line.continuation) {
-          ctx.fillStyle = line.levelDirection === 'High' ? '#c7f276' : line.levelDirection === 'Low' ? '#ff8a7a' : '#f4c96b';
-          ctx.fillText(line.levelDirection === 'High' ? '▲' : line.levelDirection === 'Low' ? '▼' : '◆', 82, liquidationY);
-          ctx.fillStyle = line.color;
-        }
-        ctx.fillText(line.text, line.levelDirection ? 108 : 82, liquidationY);
-        liquidationY += 31;
-      }
-      liquidationY += 24;
-    }
+  ctx.fillText('15-minute trade ranking', 56, 184);
+  if (!snapshot.rows.length) ctx.fillText('No ticker data available', 56, 265);
+  snapshot.rows.forEach((row, i) => {
+    const x = 56 + Math.floor(i / 5) * 555, y = 239 + (i % 5) * 66;
+    ctx.fillStyle = '#eaf3e8';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText(shareFit(ctx, `${i + 1}. $${row.coin}`, 200), x, y);
+    ctx.font = '23px sans-serif';
+    ctx.fillText(shareFit(ctx, row.price, 180), x + 205, y);
+    ctx.fillStyle = row.change.startsWith('-') ? '#ff858a' : '#c7f276';
+    ctx.fillText(shareFit(ctx, row.change, 100), x + 400, y);
   });
-  ctx.fillStyle = '#a7b8aa';
-  ctx.font = '17px sans-serif';
-  if (snapshot.kind !== 'markets') ctx.fillText('Imminent alerts are estimates · sampled events · not a complete market feed', 56, height - 45);
   ctx.fillStyle = '#c7f276';
   ctx.textAlign = 'right';
   ctx.font = 'bold 22px sans-serif';
@@ -198,10 +262,11 @@ async function openShare(kind, prepared = null) {
     shareSetMedia(blob, `perprop-${kind}.png`, 'image');
     if (prepared) shareSetMedia(prepared.blob, prepared.filename, 'video');
     shareVideo.hidden = kind !== 'liquidations';
-    shareVideo.disabled = !snapshot.high || !snapshot.recent.length;
+    const count = kind === 'liquidations' ? snapshot.events.length : 0;
+    shareVideo.disabled = !count;
     shareVideo.textContent = 'Create video';
-    shareStatus.textContent = prepared ? 'Prepared video ready to share.' : kind === 'liquidations' && !snapshot.high ? 'Video is available during high volatility.'
-      : kind === 'liquidations' && !snapshot.recent.length ? 'No recent confirmed events in this session for a video.'
+    shareStatus.textContent = prepared ? 'Prepared video ready to share.' : kind === 'liquidations' && !count ? 'No confirmed liquidations yet for a video.'
+      : kind === 'liquidations' ? `Image ready. A video would show ${count} liquidation${count === 1 ? '' : 's'}${count < 15 ? '; more are added as they arrive' : ''}.`
         : 'Image ready. Data is a snapshot, not a live feed.';
     shareVideo.onclick = () => createShareVideo(snapshot, generation);
   } catch (error) {
@@ -212,8 +277,14 @@ async function openShare(kind, prepared = null) {
 function recordShareVideo(snapshot) {
   return new Promise((resolve, reject) => {
     const canvas = document.createElement('canvas');
-    const videoSnapshot = { ...snapshot, rows: snapshot.recent };
-    drawShareGraphic(canvas, videoSnapshot, 0);
+    const rows = snapshot.events, total = rows.length;
+    // Oldest first, each new event sliding in on top like the live feed.
+    const draw = elapsed => {
+      const step = Math.min(total, Math.floor(elapsed / SHARE_VIDEO_STEP_MS) + 1);
+      const entering = Math.max(0, 1 - (elapsed - (step - 1) * SHARE_VIDEO_STEP_MS) / 250);
+      drawLiquidationPanel(canvas, snapshot, rows.slice(total - step), { fixedHeight: SHARE_VIDEO_HEIGHT, offset: entering });
+    };
+    draw(0);
     if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
       reject(new Error('Video recording is not supported in this browser'));
       return;
@@ -233,22 +304,23 @@ function recordShareVideo(snapshot) {
         resolve(new Blob(chunks, { type: recorder.mimeType || 'video/webm' }));
       };
       recorder.start();
-      const start = Date.now(), duration = 5000;
+      const start = Date.now(), duration = total * SHARE_VIDEO_STEP_MS + SHARE_VIDEO_HOLD_MS;
       timer = setInterval(() => {
-        const progress = Math.min(1, (Date.now() - start) / duration);
-        drawShareGraphic(canvas, videoSnapshot, Math.min(videoSnapshot.rows.length, Math.ceil(progress * videoSnapshot.rows.length)));
-        if (progress >= 1) { clearInterval(timer); recorder.stop(); }
-      }, 100);
+        const elapsed = Date.now() - start;
+        draw(Math.min(elapsed, duration));
+        if (elapsed >= duration) { clearInterval(timer); recorder.stop(); }
+      }, 50);
     } catch (error) { cleanup(); reject(error); }
   });
 }
 async function createShareVideo(snapshot, generation) {
   shareVideo.disabled = true;
-  shareStatus.textContent = 'Creating a five-second video…';
+  const seconds = Math.round((snapshot.events.length * SHARE_VIDEO_STEP_MS + SHARE_VIDEO_HOLD_MS) / 1000);
+  shareStatus.textContent = `Creating a ${seconds}-second video of ${snapshot.events.length} liquidations… keep this tab open.`;
   try {
     const blob = await recordShareVideo(snapshot);
     if (generation !== shareGeneration) return;
-    const videoSnapshot = { ...snapshot, rows: snapshot.recent };
+    const videoSnapshot = { ...snapshot, rows: snapshot.events };
     const filename = `perprop-liquidations.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`;
     preparedVideo = { blob, filename, snapshot: videoSnapshot };
     shareVideoReady.hidden = false;

@@ -9,17 +9,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css?v=33">
+  <link rel="stylesheet" href="dashboard.css?v=34">
   <link rel="stylesheet" href="dashboard-intro.css?v=3">
   <script src="promotions.js?v=2" defer></script>
   <script src="feed-cache.js?v=2" defer></script>
   <script src="key-levels.js?v=6" defer></script>
-  <script src="whales.js?v=14" defer></script>
-  <script src="hyperliquid.js?v=30" defer></script>
-  <script src="feeds.js?v=24" defer></script>
+  <script src="whales.js?v=15" defer></script>
+  <script src="hyperliquid.js?v=31" defer></script>
+  <script src="feeds.js?v=25" defer></script>
   <script src="arcade/events.js?v=2" defer></script>
-  <script src="liquidations.js?v=20" defer></script>
-  <script src="share.js?v=5" defer></script>
+  <script src="liquidations.js?v=21" defer></script>
+  <script src="share.js?v=6" defer></script>
+  <script src="signals.js?v=1" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -62,6 +63,11 @@
             <p class="live-empty" id="market-loading">Loading exchange candles…</p>
           </div>
           <p class="panel-footnote" id="market-status" role="status" hidden>Connecting to Hyperliquid…</p>
+          <div class="signals">
+            <div class="feed-heading"><span>PUMP / DUMP PRESSURE</span><span>EXPERIMENTAL</span></div>
+            <div id="signal-list" aria-live="polite"><p class="live-empty">Reading ticks, liquidations and headlines…</p></div>
+            <p class="panel-footnote"><span id="signal-record"></span> Unproven heuristic, not a prediction or financial advice.</p>
+          </div>
         </section>
 
         <section class="panel liquidation-panel" aria-labelledby="liquidations-title">

@@ -406,6 +406,26 @@ function drawKeyLevelCard() {
       link.textContent = parts.address;
       heading.append(`${parts.storyLead} `, link);
       appendTraderHighlights(heading, parts.performance);
+      const pnlLine = whalePnlLine(whale);
+      const banner = document.createElement('p');
+      banner.className = 'whale-pnl';
+      for (const segment of pnlLine.split(' · ')) {
+        const chip = document.createElement('b');
+        chip.className = segment.includes('PnL -') ? 'trader-negative' : 'trader-positive';
+        chip.textContent = segment;
+        banner.append(chip);
+      }
+      const fills = whaleFills(whale.address);
+      const playbook = fills ? whaleHistory(fills, whale.position.coin) : '';
+      const history = document.createElement('p');
+      history.className = 'whale-history';
+      appendTraderHighlights(history, playbook || (fills === null ? 'Trading history unavailable right now.' : 'Loading trading history…'));
+      if (fills === undefined) {
+        const request = levelCard.request;
+        loadWhaleFills(whale.address).then(() => {
+          if (levelCard.request === request && levelCard.coin && !levelCard.element.hidden) drawKeyLevelCard();
+        });
+      }
       const text = document.createElement('p');
       appendTraderHighlights(text, parts.positionText);
       const detailRow = document.createElement('div');
@@ -419,17 +439,18 @@ function drawKeyLevelCard() {
       copy.setAttribute('aria-label', `Copy ${period === 'day' ? 'daily' : 'weekly'} trader story`);
       copy.title = 'Copy story';
       copy.addEventListener('click', async () => {
+        const fullStory = [story, pnlLine, playbook].filter(Boolean).join('\n\n');
         try {
           if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
             const html = `<p>${escapeHTML(parts.storyLead)} <a href="${escapeHTML(parts.profileUrl)}">${escapeHTML(parts.address)}</a>${escapeHTML(parts.performance)}</p>`
-              + [parts.positionText, parts.details].filter(Boolean)
+              + [parts.positionText, parts.details, pnlLine, playbook].filter(Boolean)
                 .map(part => `<p>${escapeHTML(part).replace(/\n/g, '<br>')}</p>`).join('');
             await navigator.clipboard.write([new ClipboardItem({
-              'text/plain': new Blob([story], { type: 'text/plain' }),
+              'text/plain': new Blob([fullStory], { type: 'text/plain' }),
               'text/html': new Blob([html], { type: 'text/html' })
             })]);
           } else {
-            await navigator.clipboard.writeText(story);
+            await navigator.clipboard.writeText(fullStory);
           }
           copy.textContent = '✓';
           copy.title = 'Copied';
@@ -442,7 +463,7 @@ function drawKeyLevelCard() {
         }
       });
       detailRow.append(details, copy);
-      row.append(heading, text, detailRow);
+      row.append(banner, heading, text, history, detailRow);
       whales.append(row);
     }
     sections.push(whales);
