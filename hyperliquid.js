@@ -192,6 +192,7 @@ function renderMarkets() {
   }).join(''));
   $('#ticker-rows').querySelectorAll('img').forEach(image => image.addEventListener('error', () => image.remove(), { once: true }));
   if (typeof applySignals === 'function') applySignals();
+  if (typeof applyEarly === 'function') applyEarly();
   refreshKeyLevelCard();
   $('#market-loading').hidden = all.length > 0;
   $('#market-loading').textContent = refreshing ? 'Loading exchange candles…' : 'No current candle counts available. Retrying…';
@@ -470,6 +471,8 @@ function drawKeyLevelCard() {
     }
     sections.push(whales);
   }
+  const early = typeof earlySection === 'function' && earlySection(levelCard.coin);
+  if (early) sections.push(early);
   cardElement().replaceChildren(title, now, ...body, ...sections);
   cardElement().hidden = false;
   positionKeyLevelCard();

@@ -109,7 +109,7 @@ function applySignals() {
       cell.append(tag);
     }
     tag.className = `signal-tag ${call.direction.toLowerCase()}`;
-    tag.textContent = `${call.direction === 'PUMP' ? '▲' : '▼'} ${call.direction} ${Math.round(Math.abs(call.score) * 100)}/100`;
+    tag.textContent = `${call.direction === 'PUMP' ? '▲' : '▼'} ${Math.round(Math.abs(call.score) * 100)}`;
     tag.title = `Experimental: ${call.reasons.join(' · ')}`;
   }
 }

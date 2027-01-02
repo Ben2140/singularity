@@ -147,6 +147,20 @@ function fetchX(account) {
 function fetchBreakingSource(feed) {
   return feed.x ? fetchX(feed.x) : feed.telegram ? fetchTelegram(feed.telegram) : fetchFeed(feed.url);
 }
+function newsSource(item, feedName) {
+  const title = textOnly(item.title);
+  const separator = title.lastIndexOf(' - ');
+  const suffix = separator >= 0 ? title.slice(separator + 3) : '';
+  return textOnly((feedName === 'Google News' && (item.author || suffix)) || feedName || item.author || suffix || 'Financial media');
+}
+// Keeps the first (best ranked) entry from each source.
+function onePerSource(entries, sourceOf) {
+  const seen = new Set();
+  return entries.filter((entry) => {
+    const source = sourceOf(entry).toLowerCase();
+    return !seen.has(source) && seen.add(source);
+  });
+}
 function makeNewsItem(item, options = {}) {
   const article = document.createElement('article');
   article.className = `headline live-event${options.breaking ? ' breaking-event' : ''}`;
@@ -165,7 +179,7 @@ function makeNewsItem(item, options = {}) {
   const fullTitle = textOnly(item.title) || 'Untitled headline';
   const separator = fullTitle.lastIndexOf(' - ');
   const suffix = separator >= 0 ? fullTitle.slice(separator + 3) : '';
-  const sourceName = textOnly((options.source === 'Google News' && (item.author || suffix)) || options.source || item.author || suffix || 'Financial media');
+  const sourceName = newsSource(item, options.source);
   const headline = suffix && suffix.toLowerCase() === sourceName.toLowerCase()
     ? fullTitle.slice(0, separator) : fullTitle;
   const link = safeLink(item.link, options.hosts || ['news.google.com']);
@@ -304,8 +318,10 @@ function rankMarketNews(entries) {
 }
 function renderMarketNews(entries) {
   marketEntries = entries;
-  const items = rankMarketNews(uniqueStories(entries, breakingEntries)).slice(0, NEWS_LIMIT).map(({ item, driver }) => {
+  const ranked = onePerSource(rankMarketNews(uniqueStories(entries, breakingEntries)), (entry) => newsSource(entry.item));
+  const items = ranked.slice(0, NEWS_LIMIT).map(({ item, driver }) => {
     const article = makeNewsItem(item);
+    if (driver) article.tagEl.className = `category ${driver.change > 0 ? 'up' : 'down'}`;
     if (driver) article.tagEl.textContent = `${driver.change > 0 ? '▲' : '▼'} $${driver.symbol} ${driver.change > 0 ? '+' : ''}${driver.change.toFixed(2)}% 24H · POSSIBLE DRIVER`;
     return article;
   });
@@ -320,7 +336,9 @@ function restoreMarketNews() {
     symbols: Array.isArray(entry?.symbols) ? entry.symbols.filter((symbol) => typeof symbol === 'string').slice(0, 10) : []
   })).filter((entry) => entry.item && entry.symbols.length && isRecentStory(entry.item))
     .sort((a, b) => parseFeedDate(b.item.pubDate) - parseFeedDate(a.item.pubDate));
-  if (!entries.length) return;
+  // Another tab may have saved an older list; never step back to it.
+  const newest = (list) => Math.max(0, ...list.map((entry) => parseFeedDate(entry.item.pubDate).getTime()));
+  if (!entries.length || newest(entries) < newest(marketEntries)) return;
   renderMarketNews(entries);
   $feeds('#news-updated').textContent = '';
 }
@@ -382,13 +400,19 @@ function renderBreaking(entries) {
   list.replaceChildren(...next.values());
   next.forEach(fitBreakingHeadline);
 }
+function latestBreaking(entries) {
+  const newest = uniqueStories([...entries].sort((a, b) => b.time - a.time));
+  return onePerSource(newest, (entry) => newsSource(entry.item, entry.feed.name)).slice(0, BREAKING_LIMIT);
+}
 function restoreBreaking() {
   const cached = feedCache.read('wickbreaker-breaking-v1');
   if (!Array.isArray(cached)) return;
-  breakingEntries = uniqueStories(cached.map((entry) => {
+  const restored = cached.map((entry) => {
     const item = cachedNewsItem(entry?.item), feed = BREAKING_FEEDS.find((source) => source.name === entry?.source);
     return item && feed ? { item, feed, time: parseFeedDate(item.pubDate).getTime(), cached: true } : null;
-  }).filter(Boolean).sort((a, b) => b.time - a.time)).slice(0, BREAKING_LIMIT);
+  }).filter(Boolean);
+  // Merged with what is on screen, so a list saved by a lagging tab cannot roll stories back.
+  breakingEntries = latestBreaking([...breakingEntries, ...restored]);
   if (breakingEntries.length) {
     renderBreaking(breakingEntries);
     if (marketEntries.length) renderMarketNews(marketEntries);
@@ -405,7 +429,7 @@ async function loadBreaking() {
     .filter((entry) => Number.isFinite(entry.time) && entry.time <= now + 60000)
     .sort((a, b) => b.time - a.time));
   recentStories = ranked.map((entry) => ({ title: textOnly(entry.item.title), time: entry.time }));
-  const fresh = ranked.slice(0, BREAKING_LIMIT);
+  const fresh = latestBreaking(ranked);
   if (!loaded.length) {
     $feeds('#breaking-updated').textContent = 'Retrying…';
     return;
