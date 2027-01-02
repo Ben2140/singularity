@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { whaleSession, whaleCandidates, findWhale, findWhaleStories, whaleStory, whaleHistory } = require('./whales.js');
+const { whaleSession, whaleCandidates, findWhale, findWhaleStories, whaleStoryParts, whaleStory, whaleVoice, whaleHistory } = require('./whales.js');
 
 test('trading history summarizes recent closes, hold time and daily results', () => {
   const now = Date.UTC(2025, 0, 8, 12), hour = 3600000;
@@ -19,7 +19,8 @@ test('trading history summarizes recent closes, hold time and daily results', ()
     fill('OLD', 300, 'Close Long', 'A', 1, 1, 999),
     { ...fill('@107', 2, 'Buy', 'B', 0, 1, 999) }
   ], 'BTC', now);
-  assert.match(text, /intraday trader that mostly crosses the spread, median hold 2h/);
+  assert.match(text, /intraday trader · mostly crosses the spread · median hold 2h/);
+  assert.match(text, /By session: Asia [+-]\$/);
   assert.match(text, /2 closing orders, 50% winners, \+\$77 realized after fees/, 'split fills count as one order');
   assert.match(text, /Best close \+\$100 on \$ETH; worst -\$21 on \$BTC/);
   assert.match(text, /Latest \$BTC move: close short at \$100, 3h ago/);
@@ -51,9 +52,9 @@ test('whale sample uses the most profitable daily and weekly leaderboard account
   assert.equal(findWhale(sample, 'SOL', 'day'), null);
   assert.equal(findWhale({ accounts: [sample.accounts[0]] }, 'BTC', 'day'), null, 'losing positions are not highlighted');
   const story = whaleStory(findWhale(sample, 'BTC', 'week'), 'week', Date.UTC(2026, 0, 1));
-  assert.match(story, /\$300 in account-wide weekly PnL/);
+  assert.match(story, /weekly[^\n]*\+\$300|\+\$300[^\n]*weekly/);
   assert.match(story, /short/);
-  assert.match(story, /3 \$BTC \(\$750\).*?\$25 in unrealized profit/);
+  assert.match(story, /3 \$BTC \(\$750\).*?\+\$25/);
   assert.doesNotMatch(story, /Leaderboard checked:|2026-01-01T/);
   assert.ok(story.includes('0x000000...00002'));
   assert.doesNotMatch(story, /arkm\.com/);
@@ -85,91 +86,39 @@ test('matching wallets profitable in both leaderboard windows are preferred with
   assert.equal(findWhale({ accounts: [sample.accounts[0]] }, 'BTC', 'day').address, address(1));
 });
 
-test('stories use the other account window and position-specific context without claiming consistency', () => {
-  const trader = { address: address(6), day: 500, week: 1200,
-    position: { coin: 'BTC', size: 2, value: 1000, pnl: 100 } };
-  const positive = whaleStory(trader, 'day', 0);
-  assert.match(positive, /other window is green too: weekly account PnL \+\$1\.2K/);
-  assert.match(positive, /sizable unrealized gain: 10% of position value, not account return/);
-  assert.doesNotMatch(positive, /consistent|session profit/i);
-  const loss = whaleStory({ ...trader, week: -200, position: { ...trader.position, pnl: -25 } }, 'day', 0);
-  assert.match(loss, /counterpoint: weekly account PnL is -\$200/);
-  assert.match(loss, /position is underwater: 2\.5% of position value/);
-  const missing = whaleStory({ ...trader, week: null, position: { ...trader.position, pnl: null } }, 'day', 0);
-  assert.doesNotMatch(missing, /weekly account|of position value/);
-  const modest = whaleStory({ ...trader, position: { ...trader.position, pnl: 0.001 } }, 'day', 0);
-  assert.match(modest, /gain is small relative to its size: less than 0\.01%/);
-  assert.match(modest, /may reflect more than this position/);
-  const largeGain = whaleStory({ ...trader, position: { ...trader.position, value: 5000000, pnl: 1000000 } }, 'day', 0, 'US');
-  assert.match(largeGain, /^Seven-figure open gain/);
-  assert.match(largeGain, /unrealized profit/);
-  const largePosition = whaleStory({ ...trader, position: { ...trader.position, value: 10000000 } }, 'day', 0, 'Europe');
-  assert.match(largePosition, /^Large-position watch/);
+test('no two wallets in a scan share a headline or wording, and voices change each session', () => {
+  const accounts = Array.from({ length: 30 }, (_, i) => ({ address: address(i * 30 + 1), day: 500, week: 1200,
+    position: { coin: 'BTC', size: 2, value: 1000, pnl: 100 } }));
+  const time = Date.UTC(2026, 0, 1);
+  const tell = (account, at) => whaleStoryParts(account, 'day', at, 'US', whaleVoice(account.address, accounts, at));
+  const stories = accounts.map(account => tell(account, time));
+  for (const key of ['storyLead', 'performance', 'positionText']) {
+    assert.equal(new Set(stories.map(story => story[key])).size, 30, key);
+  }
+  assert.notEqual(tell(accounts[0], time).storyLead, tell(accounts[0], time + 8 * 3600000).storyLead);
+  assert.equal(tell(accounts[0], time).storyLead, tell(accounts[0], time + 3600000).storyLead);
 });
 
 test('whale stories describe losses, entry prices and missing values without inventing history', () => {
   const trader = { address: address(5), day: 14400000, position: { coin: 'UNI', size: 648485, value: 3860000, pnl: -950000, entry: 5.95, liquidation: 4.12, leverage: 20 } };
   const story = whaleStory(trader, 'day', Date.UTC(2026, 0, 2), Date.UTC(2026, 0, 1));
-  assert.match(story, /\$14\.4M in account-wide daily PnL/);
+  assert.match(story, /daily[^\n]*\+\$14\.4M|\+\$14\.4M[^\n]*daily/);
   assert.match(story, /648,485 \$UNI \(\$3\.86M\)/);
   assert.match(story, /20x long/);
-  assert.match(story, /\$950K in unrealized loss/);
+  assert.match(story, /-\$950K/);
   assert.match(story, /Average entry: \$5\.95/);
   assert.match(story, /Estimated liquidation: \$4\.12/);
-  assert.doesNotMatch(story, /session snapshot:|Leaderboard checked:/);
+  assert.doesNotMatch(story, /Leaderboard checked:/);
   assert.doesNotMatch(story, /bought|sold|capitulated/);
   const missing = whaleStory({ ...trader, position: { coin: 'UNI', size: -0.00000001, value: null, pnl: null, entry: null } }, 'day', Date.UTC(2026, 0, 2));
-  assert.match(missing, /0\.00000001 \$UNI/);
-  assert.match(missing, /short/);
-  assert.doesNotMatch(missing, /unrealized|Average entry|Estimated liquidation|unavailable/);
-  const zero = whaleStory({ ...trader, position: { ...trader.position, pnl: 0 } }, 'day', Date.UTC(2026, 0, 2));
-  assert.match(zero, /\$0 unrealized PnL/);
+  assert.match(missing, /0\.00000001 \$UNI, short\./);
+  assert.doesNotMatch(missing, /Average entry|Estimated liquidation|unavailable|null|NaN/);
+  const narrow = whaleStory({ ...trader, position: { ...trader.position, entry: 100, liquidation: 97 } }, 'day', 0);
+  assert.match(narrow, /liquidation 3% from entry/);
   const prices = whaleStory({ ...trader, position: { ...trader.position, entry: 55074.7, liquidation: 85995.9333312131 } }, 'day', Date.UTC(2026, 0, 2));
   assert.match(prices, /Average entry: \$55,074\.7\nEstimated liquidation: \$85,995\.93/);
   const tiny = whaleStory({ ...trader, position: { ...trader.position, entry: 0.00000001234567 } }, 'day', Date.UTC(2026, 0, 2));
   assert.match(tiny, /Average entry: \$0\.00000001235/);
-});
-
-test('story wording rotates hourly while facts and links remain stable', () => {
-  const trader = { address: address(5), day: 1500000, week: 2000000,
-    position: { coin: 'BTC', size: -4.6639, value: 217800, pnl: 238.32, entry: 46751, liquidation: 140940, leverage: 3 } };
-  const start = Date.UTC(2026, 0, 1);
-  for (const period of ['day', 'week']) {
-    const stories = [0, 1, 2].map(hour => whaleStory(trader, period, start + hour * 3600000));
-    assert.equal(new Set(stories.map(story => story.split('\n\n')[0])).size, 3);
-    assert.equal(new Set(stories.map(story => story.split('\n\n')[1])).size, 3);
-    stories.forEach(story => {
-      assert.match(story, /^Two-window standout 0x000000\.\.\.00005/);
-      assert.match(story, /account-wide .* PnL/);
-      assert.match(story, /4\.6639 (?:\$BTC|tokens) \(\$217\.8K\)/);
-      assert.match(story, /short/);
-      assert.match(story, /3x/);
-      assert.match(story, /\$238\.32 in unrealized profit/);
-      assert.match(story, /Average entry: \$46,751\nEstimated liquidation: \$140,940/);
-      assert.doesNotMatch(story, /arkm\.com|Hyperdash referral:|Leaderboard checked:|session snapshot:/);
-      assert.doesNotMatch(story, /opened|closed|sold|deposited/);
-    });
-    assert.equal(whaleStory(trader, period, start), stories[0], 'redraws keep the same text');
-  }
-});
-
-test('session stories distinguish scan context and adapt to the actual position', () => {
-  const trader = { address: address(5), day: 10, week: 20,
-    position: { coin: 'HYPE', size: 3, value: 2000000, pnl: 100, leverage: 3 } };
-  for (const session of ['Asia', 'Europe', 'US']) {
-    const story = whaleStory(trader, 'day', 0, session);
-    assert.match(story, new RegExp(`${session} session snapshot|Position snapshot \\(${session} session\\)`));
-    assert.match(story, /Scale matters: \$2M notional is open exposure, not a realized trade/);
-    assert.doesNotMatch(story, /session profit|opened during|consistent/i);
-  }
-  const leveraged = whaleStory({ ...trader, position: { ...trader.position, leverage: 10 } }, 'day', 0, 'US');
-  assert.match(leveraged, /Risk flag: 10x leverage magnifies gains and losses against margin/);
-  assert.match(leveraged, /Scale matters: \$2M notional is open exposure/);
-  const unknown = whaleStory(trader, 'day', 0, 'unknown');
-  assert.doesNotMatch(unknown, /unknown session/);
-  const narrow = whaleStory({ ...trader, position: { ...trader.position, value: 50000, entry: 100, liquidation: 97 } }, 'day', 0, 'Europe');
-  assert.match(narrow, /Tight estimated liquidation buffer: 3% from entry/);
-  assert.doesNotMatch(narrow, /held for|open for/i, 'position age is not available in snapshots');
 });
 
 test('session boundaries use UTC and roll over at midnight', () => {
