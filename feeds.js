@@ -292,8 +292,57 @@ function uniqueStories(entries, excluded = []) {
   return selected;
 }
 let marketEntries = [];
+let tickerChanges12h = new Map();
+let tickerChanges12hUpdated = 0;
+let tickerChanges12hBusy = false;
 function tickerChange(symbol) {
   const change = typeof latestItems !== 'undefined' ? latestItems.get(symbol)?.record.change : null;
+  return Number.isFinite(change) ? change : null;
+}
+function hourlyChange12h(candles, price, now = Date.now()) {
+  const cutoff = now - 12 * 3600000;
+  const opening = [...candles].filter(candle => candle.time <= cutoff && cutoff - candle.time <= 2 * 3600000)
+    .sort((a, b) => b.time - a.time)[0]?.open;
+  return opening > 0 && price > 0 ? (price / opening - 1) * 100 : null;
+}
+async function loadTickerChange12h(item, now) {
+  const startTime = now - 13 * 3600000;
+  if (item.source === 'Hyperliquid') {
+    const candles = await hlInfo({ type: 'candleSnapshot', req: { coin: item.record.coin, interval: '1h', startTime, endTime: now } });
+    return hourlyChange12h(candles.map(candle => ({ time: Number(candle.t), open: Number(candle.o) })), item.record.price, now);
+  }
+  const candles = await getJSON(`${BINANCE_API}/fapi/v1/klines?symbol=${encodeURIComponent(item.record.symbol)}&interval=1h&limit=14`);
+  return hourlyChange12h(candles.map(candle => ({ time: Number(candle[0]), open: Number(candle[1]) })), item.record.price, now);
+}
+async function refreshTickerChanges12h() {
+  if (tickerChanges12hBusy || !topSymbols.length || typeof hlInfo !== 'function' || typeof getJSON !== 'function') return;
+  if (Date.now() - tickerChanges12hUpdated < 15 * 60000) return;
+  tickerChanges12hBusy = true;
+  const symbols = [...topSymbols], now = Date.now();
+  try {
+    const results = await Promise.allSettled(symbols.map(async symbol => {
+      const item = latestItems.get(symbol);
+      return item && [symbol, await loadTickerChange12h(item, now)];
+    }));
+    if (symbols.join(',') !== topSymbols.join(',')) return;
+    const changes = new Map(results.filter(result => result.status === 'fulfilled' && Number.isFinite(result.value?.[1]))
+      .map(result => result.value));
+    if (!changes.size) {
+      const failure = results.find(result => result.status === 'rejected');
+      console.warn('12-hour ticker changes unavailable; retrying',
+        failure?.reason || new Error('No hourly candles found near the 12-hour cutoff'));
+      return;
+    }
+    tickerChanges12h = changes;
+    tickerChanges12hUpdated = Date.now();
+    if (marketEntries.length) renderMarketNews(marketEntries);
+  } finally {
+    tickerChanges12hBusy = false;
+    if (symbols.join(',') !== topSymbols.join(',') && document.visibilityState !== 'hidden') refreshTickerChanges12h();
+  }
+}
+function tickerChange12h(symbol) {
+  const change = tickerChanges12h.get(symbol);
   return Number.isFinite(change) ? change : null;
 }
 // A headline may explain a move when it names the ticker and describes a move in the same direction.
@@ -301,7 +350,7 @@ function moveDriver(entry) {
   const title = textOnly(entry.item.title);
   let best = null;
   for (const symbol of entry.symbols) {
-    const change = tickerChange(symbol);
+    const change = tickerChange12h(symbol);
     if (!change || !(change > 0 ? UP_WORDS : DOWN_WORDS).test(title)) continue;
     const score = Math.abs(change) * (CAUSE_WORDS.test(title) ? 2 : 1);
     if (!best || score > best.score) best = { symbol, change, score };
@@ -322,7 +371,7 @@ function renderMarketNews(entries) {
   const items = ranked.slice(0, NEWS_LIMIT).map(({ item, driver }) => {
     const article = makeNewsItem(item);
     if (driver) article.tagEl.className = `category ${driver.change > 0 ? 'up' : 'down'}`;
-    if (driver) article.tagEl.textContent = `${driver.change > 0 ? '▲' : '▼'} $${driver.symbol} ${driver.change > 0 ? '+' : ''}${driver.change.toFixed(2)}% 24H · POSSIBLE DRIVER`;
+    if (driver) article.tagEl.textContent = `${driver.change > 0 ? '▲' : '▼'} $${driver.symbol} ${driver.change > 0 ? '+' : ''}${driver.change.toFixed(2)}% 12H`;
     return article;
   });
   $feeds('#news-list').replaceChildren(...items);
@@ -343,10 +392,13 @@ function restoreMarketNews() {
   $feeds('#news-updated').textContent = '';
 }
 function onTopAssets(symbols) {
+  const changed = symbols.join(',') !== topSymbols.join(',');
   if (symbols.join(',') !== topSymbols.join(',') && $feeds('#news-list').querySelector('.headline')) {
     $feeds('#news-updated').textContent = 'Previous markets';
   }
   topSymbols = symbols;
+  if (changed) tickerChanges12hUpdated = 0;
+  refreshTickerChanges12h();
   loadNews();
 }
 async function loadNews() {
@@ -455,6 +507,7 @@ loadBreaking();
 setInterval(() => { if (document.visibilityState !== 'hidden') loadNews(); }, 60000);
 setInterval(() => { if (document.visibilityState !== 'hidden') loadBreaking(); }, 30000);
 setInterval(() => { if (document.visibilityState !== 'hidden') refreshNewsTimes(); }, 30000);
+setInterval(() => { if (document.visibilityState !== 'hidden') refreshTickerChanges12h(); }, 5 * 60000);
 let newsResumeTimer;
 document.addEventListener('visibilitychange', () => {
   clearTimeout(newsResumeTimer);
@@ -464,6 +517,7 @@ document.addEventListener('visibilitychange', () => {
     refreshNewsTimes();
     loadBreaking();
     loadNews();
+    refreshTickerChanges12h();
   }, 1000);
 });
 // Another tab saved newer headlines: show them without waiting for this tab's next poll.

@@ -104,7 +104,7 @@ function applyEarly() {
       cell.append(tag);
     }
     tag.textContent = `◆ ${matches.length}`;
-    tag.title = `${matches.length} profitable wallet${matches.length === 1 ? '' : 's'} positioned before a headline; open the ticker for details`;
+    tag.title = `${matches.length} profitable wallet${matches.length === 1 ? '' : 's'} possibly positioned ahead of a news/event headline; open the ticker for details`;
   }
 }
 function earlySection(coin) {
@@ -118,7 +118,7 @@ function earlySection(coin) {
     node.textContent = text;
     return node;
   };
-  section.append(line('early-title', '◆ POSITIONED BEFORE THE NEWS'));
+  section.append(line('early-title', '◆ POSSIBLE EARLY POSITIONING AHEAD OF NEWS/EVENTS'));
   for (const match of matches) {
     const row = document.createElement('div');
     row.className = 'whale-row';
@@ -133,7 +133,7 @@ function earlySection(coin) {
     row.append(heading, line('', `“${match.title}”`), line('', whalePnlLine(match.account)));
     section.append(row);
   }
-  section.append(line('early-note', 'Public fills compared with headline publish times; not evidence of inside information.'));
+  section.append(line('early-note', 'Public fills compared with headline publish times; a possible lead, not proof of inside information.'));
   return section;
 }
 
